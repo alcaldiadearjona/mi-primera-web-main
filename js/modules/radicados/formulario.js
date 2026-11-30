@@ -63,6 +63,28 @@ let seleccionPQRSFPendienteEnCurso = false;
 const observadoresPresenciaPQRS = new Map();
 const reservasPQRSEnLiberacion = new Set();
 
+async function renombrarPdfPorRadicado(radicado, uploadId, idRegistro = radicado) {
+  const usuario = auth.currentUser;
+  const token = await usuario?.getIdToken();
+  if (!usuario || !token) throw new Error('No se pudo validar la sesión para asociar el PDF.');
+
+  const response = await fetch(GOOGLE_SCRIPT_URL, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'renameRadicadoPdf',
+      uid: usuario.uid,
+      idToken: token,
+      radicado,
+      idRegistro,
+      uploadId
+    })
+  });
+  const resultado = await response.json();
+  if (resultado.status !== 'success' || resultado.uploadId !== uploadId) {
+    throw new Error(resultado.message || 'No se confirmó el renombre del PDF.');
+  }
+}
+
 function tieneDocumentoAdjuntoSolicitud(registro) {
   return ['ciudadano', 'recepcion'].includes(registro?.origenSolicitud)
     && Boolean(obtenerUrlHttpsSegura(
@@ -1298,6 +1320,7 @@ async function guardarRecepcionPQRSF(ahora, archivoPdf) {
   const notificacionRespuestaContacto = document.getElementById('contactoNotificacionRecepcion')?.value.trim() || '';
   const sinNumeroRadicado = document.getElementById('sinNumeroRadicadoRecepcion')?.checked === true;
   const textoBoton = document.getElementById('textoBtnGuardarRecepcion');
+  let uploadIdPdf = '';
   let pdfUrl = '';
   const datosRecepcion = {
     origenSolicitud: 'recepcion',
@@ -1314,6 +1337,7 @@ async function guardarRecepcionPQRSF(ahora, archivoPdf) {
     asunto,
     folios: foliosValue === '' ? '' : Number(foliosValue),
     anexos: anexosValue === '' ? '' : Number(anexosValue),
+    pdfNombre: archivoPdf?.name || '',
     observaciones,
     notificacionRespuestaTipo,
     notificacionRespuestaContacto,
@@ -1326,12 +1350,15 @@ async function guardarRecepcionPQRSF(ahora, archivoPdf) {
     if (archivoPdf) {
       if (textoBoton) textoBoton.textContent = 'Subiendo PDF...';
       const base64Pdf = await convertirABase64(archivoPdf);
+      uploadIdPdf = crypto.randomUUID();
       const response = await fetch(GOOGLE_SCRIPT_URL, {
         method: 'POST',
         body: JSON.stringify({
+          action: 'uploadReceptionPdf',
+          uploadId: uploadIdPdf,
           archivoBase64: base64Pdf.split(',')[1] || '',
           mimeType: 'application/pdf',
-          nombreArchivo: `Solicitud_${radicadoRef.id}_${archivoPdf.name}`
+          nombreArchivo: `Solicitud_${radicadoRef.id}_${uploadIdPdf}_${archivoPdf.name}`
         })
       });
       const resultadoSubida = await response.json();
@@ -1339,6 +1366,9 @@ async function guardarRecepcionPQRSF(ahora, archivoPdf) {
         throw new Error(`No fue posible subir el PDF: ${resultadoSubida.message || 'respuesta inválida de Google Drive.'}`);
       }
       pdfUrl = resultadoSubida.url;
+      if (resultadoSubida.uploadId !== uploadIdPdf) {
+        throw new Error('Google Drive no confirmó esta carga. Actualiza el Apps Script publicado y vuelve a intentar.');
+      }
       if (!obtenerUrlHttpsSegura(pdfUrl)) {
         throw new Error('Google Drive devolvió una URL no válida para el PDF.');
       }
@@ -1379,6 +1409,15 @@ async function guardarRecepcionPQRSF(ahora, archivoPdf) {
       });
       return radicado;
     });
+
+    if (numeroRadicado && uploadIdPdf) {
+      try {
+        await renombrarPdfPorRadicado(numeroRadicado, uploadIdPdf, radicadoRef.id);
+      } catch (errorRenombre) {
+        console.error('La recepción se guardó, pero no se pudo asociar su número al nombre del PDF:', errorRenombre);
+        alert(`La recepción ${numeroRadicado} se guardó, pero el PDF no pudo renombrarse con ese número. ${errorRenombre.message}`);
+      }
+    }
 
     return { id: radicadoRef.id, radicado: numeroRadicado };
   } catch (error) {
@@ -1713,17 +1752,23 @@ async function guardarRadicado(e) {
     ? esRadicacionCiudadana ? 'Subiendo documento...' : 'Subiendo PDF...'
     : 'Guardando...';
   let driveUrl = pdfGestion?.url || '';
+  let uploadIdPdf = '';
 
   try {
     // 1. Subida del archivo PDF a Google Drive si existe
     if (archivoPdf) {
       const base64Pdf = await convertirABase64(archivoPdf);
       const rawBase64 = base64Pdf.split(',')[1] || "";
+      uploadIdPdf = crypto.randomUUID();
 
       const payload = {
+        action: esRadicacionCiudadana ? 'uploadCitizenPdf' : '',
         archivoBase64: rawBase64,
-        mimeType: archivoPdf.type || 'application/octet-stream',
-        nombreArchivo: `Radicado_${document.getElementById('radicado').value.trim() || 'Ciudadano'}_${archivoPdf.name}`
+        mimeType: esRadicacionCiudadana
+          ? 'application/pdf'
+          : archivoPdf.type || 'application/octet-stream',
+        nombreArchivo: `Radicado_${uploadIdPdf}_${document.getElementById('radicado').value.trim() || 'Ciudadano'}_${archivoPdf.name}`,
+        uploadId: uploadIdPdf
       };
 
       const response = await fetch(GOOGLE_SCRIPT_URL, {
@@ -1732,11 +1777,18 @@ async function guardarRadicado(e) {
       });
 
       const resData = await response.json();
-      if (resData.status === "success") {
-        driveUrl = resData.url;
-      } else {
-        throw new Error("Error en Google Drive: " + resData.message);
+      if (resData.status !== 'success') {
+        throw new Error(`Error en Google Drive: ${resData.message || 'respuesta inválida.'}`);
       }
+      if (resData.uploadId !== uploadIdPdf) {
+        throw new Error(
+          'Google Drive no confirmó esta carga. Actualiza el Apps Script publicado y vuelve a intentar; no se guardó el radicado.'
+        );
+      }
+      if (typeof resData.url !== 'string' || !resData.url) {
+        throw new Error('Google Drive no devolvió el enlace del archivo.');
+      }
+      driveUrl = resData.url;
     }
 
     // Actualizar texto del botón al guardar en la BD
@@ -1877,6 +1929,15 @@ async function guardarRadicado(e) {
           lote.set(referencia, { ...nuevoRadicado, dependencia });
         });
         await lote.commit();
+      }
+    }
+
+    if (esRadicacionCiudadana && uploadIdPdf) {
+      try {
+        await renombrarPdfPorRadicado(nuevoRadicado.radicado, uploadIdPdf);
+      } catch (errorRenombre) {
+        console.error('El radicado se guardó, pero no se pudo asociar su número al nombre del PDF:', errorRenombre);
+        alert(`El radicado ${nuevoRadicado.radicado} se guardó, pero el PDF no pudo renombrarse con ese número. ${errorRenombre.message}`);
       }
     }
 

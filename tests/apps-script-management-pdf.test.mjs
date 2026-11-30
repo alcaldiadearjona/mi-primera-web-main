@@ -6,6 +6,7 @@ import vm from 'node:vm';
 
 const scriptPath = fileURLToPath(new URL('../apps-script/Code.gs', import.meta.url));
 const script = readFileSync(scriptPath, 'utf8');
+let siguienteIdArchivoDrive = 0;
 
 function ejecutarAccionGestionPdf(accion, archivosDrive, rol = 'administrador', datos = {}, captura = {}) {
   const archivosCreados = [];
@@ -43,7 +44,8 @@ function ejecutarAccionGestionPdf(accion, archivosDrive, rol = 'administrador', 
                 return { getTime: () => 600 };
               },
               getUrl() {
-                return 'https://drive.google.com/file/d/new-pdf/view';
+                siguienteIdArchivoDrive += 1;
+                return `https://drive.google.com/file/d/new-pdf-${siguienteIdArchivoDrive}/view`;
               },
               setDescription(valor) {
                 descripcion = valor;
@@ -204,4 +206,37 @@ test('stores management PDFs under their original uploaded filename', () => {
   assert.equal(resultado.status, 'success');
   assert.equal(captura.archivosCreados[0].getName(), 'Oficio de respuesta.pdf');
   assert.equal(captura.archivosCreados[0].getDescription(), 'PQRS_MANAGEMENT_PDF_LIBRARY');
+});
+
+test('returns a unique Drive URL and matching upload ID for each file upload', () => {
+  const primerId = 'carga-virtual-8b733ead';
+  const segundoId = 'carga-virtual-39e8076c';
+  const primerCaptura = {};
+  const primerResultado = ejecutarAccionGestionPdf('uploadCitizenPdf', [], 'administrador', {
+    mimeType: 'application/pdf',
+    nombreArchivo: `Radicado_${primerId}_solicitud.pdf`,
+    archivoBase64: 'JVBERi0=',
+    uploadId: primerId
+  }, primerCaptura);
+  const segundaCaptura = {};
+  const segundoResultado = ejecutarAccionGestionPdf('uploadCitizenPdf', [], 'administrador', {
+    mimeType: 'application/pdf',
+    nombreArchivo: `Radicado_${segundoId}_solicitud.pdf`,
+    archivoBase64: 'JVBERi0=',
+    uploadId: segundoId
+  }, segundaCaptura);
+
+  assert.equal(primerResultado.status, 'success');
+  assert.equal(segundoResultado.status, 'success');
+  assert.equal(primerResultado.uploadId, primerId);
+  assert.equal(segundoResultado.uploadId, segundoId);
+  assert.notEqual(primerResultado.url, segundoResultado.url);
+  assert.equal(
+    primerCaptura.archivosCreados[0].getDescription(),
+    `PQRS_RADICADO_UPLOAD:${primerId}`
+  );
+  assert.equal(
+    segundaCaptura.archivosCreados[0].getDescription(),
+    `PQRS_RADICADO_UPLOAD:${segundoId}`
+  );
 });

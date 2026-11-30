@@ -1,4 +1,4 @@
-var EMAIL_NOTIFICATIONS_VERSION = "email-notifications-16";
+var EMAIL_NOTIFICATIONS_VERSION = "email-notifications-17";
 var PQRS_APP_URL = "https://alcaldia-municipal-de-arjona.vercel.app/";
 var ESCUDO_URL = "https://alcaldia-municipal-de-arjona.vercel.app/assets/images/escudo-alcaldia-sin-fondo.png";
 
@@ -183,6 +183,75 @@ function doPost(e) {
       ) {
         throw new Error("El archivo de biblioteca debe ser un PDF válido.");
       }
+    }
+
+    if (data.action === "uploadCitizenPdf" || data.action === "uploadReceptionPdf") {
+      if (
+        data.mimeType !== "application/pdf"
+        || !/^[a-zA-Z0-9_-]{20,100}$/.test(String(data.uploadId || ""))
+        || !/\.pdf$/i.test(String(data.nombreArchivo || ""))
+        || !data.archivoBase64
+      ) {
+        throw new Error("El PDF de la solicitud no es válido.");
+      }
+    }
+
+    if (data.action === "renameRadicadoPdf") {
+      var sesionPdf = obtenerTokenFirebase(data);
+      var radicadoPdf = String(data.radicado || "");
+      var idRegistroPdf = String(data.idRegistro || radicadoPdf);
+      var uploadIdPdf = String(data.uploadId || "");
+      if (!/^R-[0-9]{4}-[0-9]{5}$/.test(radicadoPdf)
+        || !/^[a-zA-Z0-9_-]{1,150}$/.test(idRegistroPdf)
+        || !/^[a-zA-Z0-9_-]{20,100}$/.test(uploadIdPdf)) {
+        throw new Error("El radicado o identificador de carga no es válido.");
+      }
+      var registroPdf = obtenerDocumentoFirestore(
+        "radicados/" + idRegistroPdf,
+        sesionPdf.token
+      );
+      if (registroPdf.radicado !== radicadoPdf) {
+        throw new Error("El radicado no coincide con el registro seleccionado.");
+      }
+
+      var urlPdfRegistro = "";
+      var nombreOriginalPdf = "";
+      if (registroPdf.origenSolicitud === "ciudadano") {
+        if (registroPdf.ciudadanoUid !== sesionPdf.uid) {
+          throw new Error("La solicitud no pertenece a esta cuenta.");
+        }
+        urlPdfRegistro = registroPdf.pdfCiudadanoUrl;
+        nombreOriginalPdf = String(registroPdf.pdfCiudadanoNombre || "solicitud.pdf");
+      } else if (registroPdf.origenSolicitud === "recepcion") {
+        var perfilPdf = obtenerDocumentoFirestore("usuarios/" + sesionPdf.uid, sesionPdf.token);
+        var esAdministradorPdf = perfilPdf.rol === "administrador"
+          || (
+            perfilPdf.rol === "funcionario"
+            && perfilPdf.dependencia === "Control Interno"
+          );
+        if (!esAdministradorPdf) {
+          throw new Error("Solo el Administrador puede renombrar el PDF de una recepción.");
+        }
+        urlPdfRegistro = registroPdf.pdfUrl;
+        nombreOriginalPdf = String(registroPdf.pdfNombre || "solicitud.pdf");
+      } else {
+        throw new Error("Este tipo de solicitud no admite renombrar el PDF.");
+      }
+
+      var idArchivoPdf = extraerIdArchivoDrive(urlPdfRegistro);
+      if (!idArchivoPdf) throw new Error("El PDF asociado al radicado no es válido.");
+      var archivoCiudadano = DriveApp.getFileById(idArchivoPdf);
+      if (archivoCiudadano.getDescription() !== "PQRS_RADICADO_UPLOAD:" + uploadIdPdf) {
+        throw new Error("El PDF no corresponde a la carga de este radicado.");
+      }
+      if (!/\.pdf$/i.test(nombreOriginalPdf) || /[\\/]/.test(nombreOriginalPdf)) {
+        throw new Error("El nombre original del PDF no es válido.");
+      }
+      archivoCiudadano.setName("Radicado_" + radicadoPdf + "_" + nombreOriginalPdf);
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "success",
+        uploadId: uploadIdPdf
+      })).setMimeType(ContentService.MimeType.JSON);
     }
 
     function dependenciaNombreCorreo(dependencia) {
@@ -756,6 +825,16 @@ function doPost(e) {
         throw new Error("No fue posible registrar el PDF en la biblioteca de gestión: " + errorDescripcion.message);
       }
     }
+
+    if (data.action === "uploadCitizenPdf" || data.action === "uploadReceptionPdf") {
+      etapaSolicitud = "asociando el PDF al radicado";
+      try {
+        file.setDescription("PQRS_RADICADO_UPLOAD:" + data.uploadId);
+      } catch (errorDescripcionCiudadano) {
+        file.setTrashed();
+        throw new Error("No fue posible registrar la carga del PDF: " + errorDescripcionCiudadano.message);
+      }
+    }
     
     etapaSolicitud = "configurando el acceso al archivo";
     try {
@@ -766,7 +845,8 @@ function doPost(e) {
     
     return ContentService.createTextOutput(JSON.stringify({
       "status": "success",
-      "url": file.getUrl()
+      "url": file.getUrl(),
+      "uploadId": String(data.uploadId || "")
     })).setMimeType(ContentService.MimeType.JSON);
     
   } catch (error) {
