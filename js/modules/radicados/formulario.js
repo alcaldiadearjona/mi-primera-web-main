@@ -1403,6 +1403,12 @@ async function guardarRecepcionPQRSF(ahora, archivoPdf) {
 
 async function procesarFormularioRecepcionPQRSF(event) {
   event.preventDefault();
+  const tipoCanal = document.getElementById('tipoCanalRecepcion')?.value || '';
+  if (!tipoCanal) {
+    alert('Selecciona el Tipo de Canal.');
+    document.getElementById('tipoCanalRecepcion')?.focus();
+    return;
+  }
   const tipoNotificacion = document.getElementById('tipoNotificacionRecepcion')?.value || '';
   const contactoNotificacion = document.getElementById('contactoNotificacionRecepcion');
   if (!tipoNotificacion) {

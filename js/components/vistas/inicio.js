@@ -42,8 +42,8 @@ export const inicioMarkup = String.raw`<div id="pantallaInicio">
                   <input type="text" id="horaRadicacionRecepcion" readonly>
                 </div>
                 <div class="form-group">
-                  <label for="tipoCanalRecepcion">Tipo de Canal</label>
-                  <select id="tipoCanalRecepcion">
+                  <label for="tipoCanalRecepcion">Tipo de Canal <span aria-hidden="true">*</span></label>
+                  <select id="tipoCanalRecepcion" required>
                     <option value="">Seleccionar Tipo de Canal</option>
                     <option value="Virtual">Virtual</option>
                     <option value="Presencial">Presencial</option>
