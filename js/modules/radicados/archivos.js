@@ -226,6 +226,10 @@ window.subirRespuestaRadicado = async function(idRadicado, inputElement) {
     return;
   }
   const contenidoOriginal = tdCell.innerHTML;
+  const archivosAnteriores = Array.from(new Set([
+    ...(Array.isArray(radicado.respuestaArchivos) ? radicado.respuestaArchivos : []),
+    ...(radicado.respuestaUrl ? [radicado.respuestaUrl] : [])
+  ].filter(url => typeof url === 'string' && url)));
 
   setTimeout(async () => {
     let timerProgreso;
@@ -233,6 +237,7 @@ window.subirRespuestaRadicado = async function(idRadicado, inputElement) {
     const urlsNoEliminadas = [];
     let guardado = false;
     let mensajeCorreo = '';
+    let advertenciaLimpiezaRespuesta = '';
     try {
       let txtProgreso;
       let barraProgreso;
@@ -342,6 +347,21 @@ window.subirRespuestaRadicado = async function(idRadicado, inputElement) {
       radicado.respuestaArchivos = urlsCargadas;
       radicado.respuestaSoloEvidencia = soloEvidencia;
       radicado.respuestaEnviarAlCiudadano = enviarAlCiudadano;
+      for (const urlAnterior of archivosAnteriores.filter(url => !urlsCargadas.includes(url))) {
+        try {
+          const respuestaEliminacion = await fetch(GOOGLE_SCRIPT_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'delete', pdfUrl: urlAnterior })
+          });
+          const resultadoEliminacion = await respuestaEliminacion.json();
+          if (!respuestaEliminacion.ok || resultadoEliminacion.status !== 'success') {
+            throw new Error(resultadoEliminacion.message || 'Google Drive no confirmó la eliminación.');
+          }
+        } catch (errorLimpieza) {
+          console.error('No fue posible eliminar un archivo de respuesta reemplazado:', errorLimpieza);
+          advertenciaLimpiezaRespuesta = ' La respuesta anterior quedó reemplazada, pero no se pudo eliminar uno o más archivos antiguos de Drive; contacta al administrador.';
+        }
+      }
       if (txtProgreso && barraProgreso) {
         txtProgreso.textContent = '100%';
         barraProgreso.style.width = '100%';
@@ -394,7 +414,7 @@ window.subirRespuestaRadicado = async function(idRadicado, inputElement) {
 
       await sincronizarConsultaPublicaSiAplica(radicado);
       await recargarDatosRegistro(radicado);
-      alert(mensajeCorreo);
+      alert(`${mensajeCorreo}${advertenciaLimpiezaRespuesta}`);
       if (esModal) window.cerrarModalRespuestaRadicado();
 
     } catch (error) {
@@ -498,7 +518,11 @@ if (document.readyState === 'loading') {
 
 window.eliminarRespuestaRadicado = async function(idRadicado, botonEliminar) {
   const radicado = buscarRadicado(idRadicado, botonEliminar);
-  if (!radicado || !radicado.respuestaUrl) {
+  const archivosRespuesta = Array.from(new Set([
+    ...(Array.isArray(radicado?.respuestaArchivos) ? radicado.respuestaArchivos : []),
+    ...(radicado?.respuestaUrl ? [radicado.respuestaUrl] : [])
+  ].filter(url => typeof url === 'string' && url)));
+  if (!radicado || !archivosRespuesta.length) {
     alert("No se encontró el archivo de respuesta para eliminar.");
     return;
   }
@@ -512,8 +536,8 @@ window.eliminarRespuestaRadicado = async function(idRadicado, botonEliminar) {
   }
 
   const confirmado = await confirmarAccion(
-    '¿Estás seguro de que deseas eliminar el archivo de respuesta de Google Drive?',
-    { titulo: 'Eliminar archivo de respuesta', aceptarTexto: 'Eliminar' }
+    `¿Estás seguro de que deseas eliminar ${archivosRespuesta.length === 1 ? 'el archivo' : `los ${archivosRespuesta.length} archivos`} de respuesta de Google Drive?`,
+    { titulo: 'Eliminar archivos de respuesta', aceptarTexto: 'Eliminar' }
   );
   if (!confirmado) {
     return;
@@ -526,38 +550,47 @@ window.eliminarRespuestaRadicado = async function(idRadicado, botonEliminar) {
   if (botonEliminar) botonEliminar.textContent = "Eliminando...";
 
   try {
-    const response = await fetch(GOOGLE_SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "delete",
-        pdfUrl: radicado.respuestaUrl
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Error HTTP ${response.status} al eliminar el archivo de Google Drive.`);
-    }
-
-    const resData = await response.json();
-    if (resData.status !== "success") {
-      throw new Error("Error en Google Drive: " + (resData.message || "No se pudo eliminar el archivo."));
-    }
-
+    const fechaCambioEstado = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'America/Bogota',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
     await updateDoc(doc(db, obtenerColeccionRegistro(radicado), idRadicado), {
       respuestaUrl: "",
+      respuestaArchivos: [],
+      respuestaSoloEvidencia: false,
+      respuestaEnviarAlCiudadano: false,
       fechaCargaRespuesta: "",
-      fechaCambioEstado: new Intl.DateTimeFormat('sv-SE', {
-        timeZone: 'America/Bogota',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(new Date()),
+      fechaCambioEstado,
       estado: radicado.funcionarioAsignado ? 'EN TRAMITE' : 'VIGENTE'
     });
 
+    const erroresLimpieza = [];
+    for (const url of archivosRespuesta) {
+      try {
+        const response = await fetch(GOOGLE_SCRIPT_URL, {
+          method: "POST",
+          body: JSON.stringify({ action: "delete", pdfUrl: url })
+        });
+        if (!response.ok) {
+          throw new Error(`Error HTTP ${response.status} al eliminar el archivo de Google Drive.`);
+        }
+        const resData = await response.json();
+        if (resData.status !== "success") {
+          throw new Error(resData.message || "Google Drive no confirmó la eliminación.");
+        }
+      } catch (errorLimpieza) {
+        console.error('No fue posible eliminar un PDF de respuesta:', url, errorLimpieza);
+        erroresLimpieza.push(url);
+      }
+    }
+
     await sincronizarConsultaPublicaSiAplica(radicado);
     await recargarDatosRegistro(radicado);
-    alert("El archivo de respuesta se eliminó de Google Drive.");
+    alert(erroresLimpieza.length
+      ? `Se quitó la respuesta del radicado, pero no se pudieron eliminar ${erroresLimpieza.length} archivo(s) de Drive. Contacta al administrador.`
+      : "Los archivos de respuesta se eliminaron de Google Drive.");
   } catch (error) {
     console.error("Error al eliminar el archivo de respuesta:", error);
     if (botonEliminar?.isConnected) {

@@ -519,8 +519,18 @@ service cloud.firestore {
             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['respuestaArchivos'])
             || (
               request.resource.data.respuestaArchivos is list
-              && request.resource.data.respuestaArchivos.size() > 0
-              && request.resource.data.respuestaArchivos.size() <= 10
+              && (
+                (
+                  request.resource.data.respuestaArchivos.size() > 0
+                  && request.resource.data.respuestaArchivos.size() <= 10
+                )
+                || (
+                  request.resource.data.respuestaArchivos.size() == 0
+                  && request.resource.data.respuestaUrl == ''
+                  && request.resource.data.respuestaSoloEvidencia == false
+                  && request.resource.data.respuestaEnviarAlCiudadano == false
+                )
+              )
             )
           )
           && (

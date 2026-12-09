@@ -24,6 +24,8 @@ export const TIPOS_PETICION = [
   'Sugerencia',
   'Derecho de petición',
   'Recurso de reposición',
+  'Recurso de Reconsideración',
+  'Invitación',
   'Felicitación',
   'Petición de Copias',
   'Petición'
@@ -409,7 +411,15 @@ export function renderizarTablaRadicados(
         ? '<button class="response-files-toggle" type="button"><i class="bi bi-eye" aria-hidden="true"></i> Visualizar</button>'
         : '<span>-</span>';
     } else if (tieneRespuesta) {
-      columnaRespuestaHtml = '<button class="response-files-toggle" type="button"><i class="bi bi-eye" aria-hidden="true"></i> Visualizar</button>';
+      columnaRespuestaHtml = reg.respuestaSoloEvidencia === true
+        ? `<div class="response-evidence-actions" style="display:flex;flex-direction:column;align-items:center;gap:4px;">
+            <button class="response-files-toggle" type="button"><i class="bi bi-eye" aria-hidden="true"></i> Ver</button>
+            ${puedeGestionarRegistro ? `
+              <button class="response-replace-trigger" type="button"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Reemplazar</button>
+              <button class="response-delete-trigger" type="button"><i class="bi bi-trash" aria-hidden="true"></i> Eliminar</button>
+            ` : ''}
+          </div>`
+        : '<button class="response-files-toggle" type="button"><i class="bi bi-eye" aria-hidden="true"></i> Visualizar</button>';
     } else {
       columnaRespuestaHtml = `
         <button class="response-upload-trigger" type="button" onclick="abrirModalRespuestaRadicado('${reg.id}', this)" title="${accionesHabilitadas ? 'Cargar respuesta' : !tieneTipoPeticion ? 'Selecciona primero el tipo de petición' : 'Asigna primero un funcionario'}" ${accionesHabilitadas ? '' : 'disabled'}>
@@ -513,6 +523,12 @@ export function renderizarTablaRadicados(
 
     tr.querySelector('.response-files-toggle')?.addEventListener('click', () => (
       abrirModalVisualizarRespuesta(reg, archivosRespuesta)
+    ));
+    tr.querySelector('.response-replace-trigger')?.addEventListener('click', event => (
+      window.abrirModalRespuestaRadicado(reg.id, event.currentTarget)
+    ));
+    tr.querySelector('.response-delete-trigger')?.addEventListener('click', event => (
+      window.eliminarRespuestaRadicado(reg.id, event.currentTarget)
     ));
 
     const dependenciasDestino = Array.isArray(reg.dependenciasDestino) ? reg.dependenciasDestino : [];

@@ -72,6 +72,14 @@ test('las reglas permiten registrar vínculos sin cambiar el estado del radicado
   );
 });
 
+test('las reglas permiten eliminar la respuesta y limpiar los indicadores de evidencia', () => {
+  const reglas = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.match(
+    reglas,
+    /request\.resource\.data\.respuestaArchivos\.size\(\) == 0\s*&& request\.resource\.data\.respuestaUrl == ''\s*&& request\.resource\.data\.respuestaSoloEvidencia == false\s*&& request\.resource\.data\.respuestaEnviarAlCiudadano == false/
+  );
+});
+
 test('las copias vinculadas tienen una respuesta independiente', () => {
   const copia = crearDatosCopiaCompetencia(
     {

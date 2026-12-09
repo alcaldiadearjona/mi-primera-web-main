@@ -530,7 +530,8 @@ const FUNCIONARIOS_POR_DEPENDENCIA = {
     'Heiner Perez',
     'Luis Tinoco',
     'Diego Tinoco',
-    'Matthews Guardo'
+    'Matthews Guardo',
+    'Romer Polo'
   ],
   'Secretaría de Salud': [
     'Carmen Carreño',
