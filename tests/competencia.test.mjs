@@ -16,6 +16,19 @@ test('Control Interno puede listar radicados como administrador', () => {
   );
 });
 
+test('la creación ciudadana usa pdfCiudadanoNombre y no pdfNombre', () => {
+  const reglas = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+  const inicioOrigenCiudadano = reglas.indexOf("request.resource.data.origenSolicitud == 'ciudadano'");
+  const inicioCiudadano = reglas.lastIndexOf('|| (', inicioOrigenCiudadano);
+  const finCiudadano = reglas.indexOf('\n        );', inicioOrigenCiudadano);
+  const bloqueCiudadano = reglas.slice(inicioCiudadano, finCiudadano);
+
+  assert.ok(inicioOrigenCiudadano >= 0);
+  assert.ok(inicioCiudadano >= 0);
+  assert.doesNotMatch(bloqueCiudadano, /'pdfNombre'/);
+  assert.match(bloqueCiudadano, /'pdfCiudadanoNombre'/);
+});
+
 test('los campos de la copia están permitidos por las reglas de creación por competencia', () => {
   const reglas = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
   const inicioReglaRemision = reglas.indexOf(

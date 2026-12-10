@@ -12,20 +12,22 @@ const radicado = 'R-2026-04482';
 const uploadId = 'carga-virtual-8b733ead';
 
 function ejecutarRenombrePdf({
+  uploadId: idCarga = uploadId,
   propietario = 'ciudadano-1',
-  descripcion = `PQRS_RADICADO_UPLOAD:${uploadId}`,
+  descripcion,
   origen = 'ciudadano',
   perfil = { rol: 'administrador' },
   idRegistro = radicado
 } = {}) {
-  let nombreArchivo = `Radicado_${uploadId}_Ciudadano_solicitud.pdf`;
+  const descripcionArchivo = descripcion || `PQRS_RADICADO_UPLOAD:${idCarga}`;
+  let nombreArchivo = `Radicado_${idCarga}_Ciudadano_solicitud.pdf`;
   const contexto = {
     DriveApp: {
       getFileById(id) {
         assert.equal(id, fileId);
         return {
           getDescription() {
-            return descripcion;
+            return descripcionArchivo;
           },
           getName() {
             return nombreArchivo;
@@ -99,7 +101,7 @@ function ejecutarRenombrePdf({
         idToken: 'token-test',
         radicado,
         idRegistro,
-        uploadId
+        uploadId: idCarga
       })
     }
   });
@@ -111,7 +113,16 @@ test('renames a citizen PDF only when its radicado belongs to the requesting use
 
   assert.equal(resultado.status, 'success');
   assert.equal(resultado.uploadId, uploadId);
-  assert.equal(nombreArchivo, `Radicado_${radicado}_solicitud.pdf`);
+  assert.equal(nombreArchivo, `Radicado_${radicado}_${uploadId}_solicitud.pdf`);
+});
+
+test('keeps final Drive filenames unique when the original name and radicado are the same', () => {
+  const primero = ejecutarRenombrePdf({ uploadId: 'carga-virtual-8b733ead' });
+  const segundo = ejecutarRenombrePdf({ uploadId: 'carga-virtual-9c844fbe' });
+
+  assert.equal(primero.resultado.status, 'success');
+  assert.equal(segundo.resultado.status, 'success');
+  assert.notEqual(primero.nombreArchivo, segundo.nombreArchivo);
 });
 
 test('does not rename a PDF when the radicado belongs to another user', () => {
@@ -138,7 +149,7 @@ test('renames a reception PDF using its separate Firestore document ID for an ad
   });
 
   assert.equal(resultado.status, 'success');
-  assert.equal(nombreArchivo, `Radicado_${radicado}_solicitud.pdf`);
+  assert.equal(nombreArchivo, `Radicado_${radicado}_${uploadId}_solicitud.pdf`);
 });
 
 test('does not rename a reception PDF for a non-admin user', () => {

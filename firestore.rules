@@ -68,9 +68,13 @@ service cloud.firestore {
         && getAfter(secuenciaPath).data.ultimo == numero
         && getAfter(secuenciaPath).data.ultimoRadicado == radicado
         && (
-          exists(secuenciaPath)
-            ? getAfter(secuenciaPath).data.ultimo == get(secuenciaPath).data.ultimo + 1
-            : getAfter(secuenciaPath).data.ultimo == 1
+          anio == 2026 && !exists(secuenciaPath)
+            ? getAfter(secuenciaPath).data.ultimo == 4381
+            : (
+              exists(secuenciaPath)
+                ? getAfter(secuenciaPath).data.ultimo == get(secuenciaPath).data.ultimo + 1
+                : getAfter(secuenciaPath).data.ultimo == 1
+            )
         );
     }
 
@@ -1182,7 +1186,10 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['anio', 'ultimo', 'ultimoRadicado'])
           && request.resource.data.anio is int
           && string(request.resource.data.anio) == anioId
-          && request.resource.data.ultimo == 1
+          && (
+            (request.resource.data.anio == 2026 && request.resource.data.ultimo == 4381)
+            || request.resource.data.ultimo == 1
+          )
           && request.resource.data.ultimoRadicado is string
           && request.resource.data.ultimoRadicado.matches('^R-[0-9]{4}-[0-9]{5}$')
           && tieneRadicadoCiudadanoDespues(

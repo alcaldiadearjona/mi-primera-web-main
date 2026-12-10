@@ -247,7 +247,9 @@ function doPost(e) {
       if (!/\.pdf$/i.test(nombreOriginalPdf) || /[\\/]/.test(nombreOriginalPdf)) {
         throw new Error("El nombre original del PDF no es válido.");
       }
-      archivoCiudadano.setName("Radicado_" + radicadoPdf + "_" + nombreOriginalPdf);
+      archivoCiudadano.setName(
+        "Radicado_" + radicadoPdf + "_" + uploadIdPdf + "_" + nombreOriginalPdf
+      );
       return ContentService.createTextOutput(JSON.stringify({
         status: "success",
         uploadId: uploadIdPdf

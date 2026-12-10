@@ -1822,9 +1822,11 @@ async function guardarRadicado(e) {
         : esRadicacionCiudadana
           ? ''
           : driveUrl || '',
-      pdfNombre: esGestionPendiente
-        ? pdfGestion?.nombre || datosPendienteGestion?.pdfNombre || ''
-        : archivoPdf?.name || '',
+      ...((esGestionPendiente || !esRadicacionCiudadana) ? {
+        pdfNombre: esGestionPendiente
+          ? pdfGestion?.nombre || datosPendienteGestion?.pdfNombre || ''
+          : archivoPdf?.name || ''
+      } : {}),
       ...(esRadicacionCiudadana ? {
         pdfCiudadanoUrl: driveUrl || '',
         pdfCiudadanoNombre: archivoPdf?.name || '',
