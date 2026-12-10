@@ -26,6 +26,7 @@ export const TIPOS_PETICION = [
   'Recurso de reposición',
   'Recurso de Reconsideración',
   'Invitación',
+  'Notificación',
   'Felicitación',
   'Petición de Copias',
   'Petición'
