@@ -557,7 +557,7 @@ const FUNCIONARIOS_POR_DEPENDENCIA = {
     'Snaider Llerena',
     'Ricardo Perea',
     'Nidia Rios',
-    'Maria C. Facetti'
+    'Maria Facetti'
   ]
 };
 let funcionarioAsignadoSeleccionado = '';

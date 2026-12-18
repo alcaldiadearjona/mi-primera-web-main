@@ -83,7 +83,7 @@ Los perfiles individuales de Tránsito deben incluir el campo `funcionarioAsigna
 }
 ```
 
-Repite el perfil cambiando el nombre de usuario y el valor de `funcionarioAsignado` para Yohana Barreto, Snaider Llerena, Ricardo Perea, Nidia Rios y Maria C. Facetti. Las cuentas individuales deben crearse en Firebase Authentication con el correo indicado en la tabla y el usuario correspondiente se ingresa sin el dominio del correo.
+Repite el perfil cambiando el nombre de usuario y el valor de `funcionarioAsignado` para Yohana Barreto, Snaider Llerena, Ricardo Perea, Nidia Rios y Maria Facetti. Las cuentas individuales deben crearse en Firebase Authentication con el correo indicado en la tabla y el usuario correspondiente se ingresa sin el dominio del correo.
 
 El correo `alcaldia@arjona-bolivar.gov.co` queda reservado para Despacho; Administrador usa `majodabel19@gmail.com`, pues Firebase requiere correos únicos por cuenta.
 

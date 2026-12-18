@@ -126,6 +126,10 @@ test('Las credenciales de acceso usan el correo real de cada dependencia', () =>
 });
 
 test('Las cuentas individuales de Tránsito identifican al responsable asignado', () => {
+  assert.equal(
+    obtenerCredencialLogin('mariacfacetti').funcionarioAsignado,
+    'Maria Facetti'
+  );
   assert.deepEqual(obtenerCredencialLogin('danielamartin'), {
     email: 'daniela.martin@usuarios.pqrsalcaldiaarjona.invalid',
     rol: 'funcionario',

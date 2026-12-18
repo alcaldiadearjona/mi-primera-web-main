@@ -18,7 +18,7 @@ const CUENTAS_FUNCIONARIO = {
   snaiderllerena: { dependencia: 'Secretaría de Transito y Transporte', email: 'snaider.llerena@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Snaider Llerena' },
   ricardoperea: { dependencia: 'Secretaría de Transito y Transporte', email: 'ricardo.perea@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Ricardo Perea' },
   nidiarios: { dependencia: 'Secretaría de Transito y Transporte', email: 'nidia.rios@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Nidia Rios' },
-  mariacfacetti: { dependencia: 'Secretaría de Transito y Transporte', email: 'maria.c.facetti@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Maria C. Facetti' },
+  mariacfacetti: { dependencia: 'Secretaría de Transito y Transporte', email: 'maria.c.facetti@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Maria Facetti' },
   gestionsocial: { dependencia: 'Gestion Social', email: 'gestionsocialalcaldiaarjona@gmail.com' }
 };
 
