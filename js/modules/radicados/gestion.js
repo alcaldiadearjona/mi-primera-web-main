@@ -550,6 +550,14 @@ const FUNCIONARIOS_POR_DEPENDENCIA = {
   'Oficina de Gestion del Riesgo y Desastres': [
     'Juan Tijera',
     'Catherine Esalas'
+  ],
+  'Secretaría de Transito y Transporte': [
+    'Daniela Martin',
+    'Yohana Barreto',
+    'Snaider Llerena',
+    'Ricardo Perea',
+    'Nidia Rios',
+    'Maria C. Facetti'
   ]
 };
 let funcionarioAsignadoSeleccionado = '';
