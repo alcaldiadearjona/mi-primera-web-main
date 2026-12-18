@@ -84,6 +84,20 @@ service cloud.firestore {
         && profile().dependencia == dependencia;
     }
 
+    function isAssignedFuncionario() {
+      return isFuncionario()
+        && profile().keys().hasAny(['funcionarioAsignado'])
+        && profile().funcionarioAsignado is string
+        && profile().funcionarioAsignado.size() > 0;
+    }
+
+    function canAccessAssignedRadicado(radicadoDependencia, funcionarioAsignado) {
+      return isAssignedFuncionario()
+        ? radicadoDependencia == profile().dependencia
+          && funcionarioAsignado == profile().funcionarioAsignado
+        : isEmployeeOf(radicadoDependencia);
+    }
+
     function isLegal() {
       return hasProfile()
         && profile().rol == 'funcionario'
@@ -123,7 +137,10 @@ service cloud.firestore {
 
     match /radicados/{radicadoId} {
       allow get: if isAdmin()
-        || isEmployeeOf(resource.data.dependencia)
+        || canAccessAssignedRadicado(
+          resource.data.dependencia,
+          resource.data.get('funcionarioAsignado', '')
+        )
         || (
           isFuncionario()
           && resource.data.dependenciasDestino is list
@@ -135,7 +152,10 @@ service cloud.firestore {
           && resource.data.ciudadanoUid == request.auth.uid
         );
       allow list: if isAdmin()
-        || isEmployeeOf(resource.data.dependencia);
+        || canAccessAssignedRadicado(
+          resource.data.dependencia,
+          resource.data.get('funcionarioAsignado', '')
+        );
       allow create: if (
         isAdmin()
         && (
@@ -491,7 +511,10 @@ service cloud.firestore {
         );
       allow update: if isAdmin()
         || (
-          isEmployeeOf(resource.data.dependencia)
+          canAccessAssignedRadicado(
+            resource.data.dependencia,
+            resource.data.get('funcionarioAsignado', '')
+          )
           && request.resource.data.dependencia == resource.data.dependencia
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'tipoPeticion',

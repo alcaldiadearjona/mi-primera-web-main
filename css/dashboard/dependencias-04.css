@@ -242,6 +242,13 @@
     justify-self: start;
   }
 
+  #pantallaDependencia .detail-header > .detail-header-actions {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    flex-wrap: wrap;
+  }
+
   #pantallaDependencia .detail-filters {
     grid-row: 3;
   }

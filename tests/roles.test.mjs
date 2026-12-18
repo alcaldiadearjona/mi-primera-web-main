@@ -10,6 +10,7 @@ import {
   obtenerCanalPendientesSesion,
   obtenerCredencialLogin,
   obtenerCredencialPorCorreo,
+  obtenerFuncionarioAsignadoSesion,
   perfilCoincideCredencial,
   puedeAgregarObservacionesDestinatario,
   puedeConsultarIAS,
@@ -122,6 +123,32 @@ test('Las credenciales de acceso usan el correo real de cada dependencia', () =>
     'Despacho del Alcalde'
   );
   assert.equal(obtenerCredencialPorCorreo('no-es-cuenta@example.com'), null);
+});
+
+test('Las cuentas individuales de Tránsito identifican al responsable asignado', () => {
+  assert.deepEqual(obtenerCredencialLogin('danielamartin'), {
+    email: 'daniela.martin@usuarios.pqrsalcaldiaarjona.invalid',
+    rol: 'funcionario',
+    dependencia: 'Secretaría de Transito y Transporte',
+    funcionarioAsignado: 'Daniela Martin'
+  });
+  assert.equal(perfilCoincideCredencial(
+    {
+      rol: 'funcionario',
+      dependencia: 'Secretaría de Transito y Transporte',
+      funcionarioAsignado: 'Daniela Martin'
+    },
+    obtenerCredencialPorCorreo('daniela.martin@usuarios.pqrsalcaldiaarjona.invalid'),
+    'funcionario'
+  ), true);
+
+  establecerSesionUsuario({}, {
+    rol: 'funcionario',
+    dependencia: 'Secretaría de Transito y Transporte',
+    funcionarioAsignado: 'Daniela Martin'
+  });
+  assert.equal(obtenerFuncionarioAsignadoSesion(), 'Daniela Martin');
+  limpiarSesionUsuario();
 });
 
 test('Las cuentas administradoras adicionales ingresan con correo y perfil autorizado', () => {

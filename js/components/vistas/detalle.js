@@ -1,6 +1,8 @@
 export const detalleMarkup = String.raw`<div id="pantallaDependencia" style="display: none;">
-      <button class="btn-back" onclick="mostrarMenuPrincipal()"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a Dependencias</button>
-      <button class="btn-back" onclick="mostrarPantallaInicio()"><i class="bi bi-house-door" aria-hidden="true"></i> Volver al Inicio</button>
+      <div class="detail-navigation-actions">
+  <button class="btn-back" onclick="mostrarMenuPrincipal()"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a Dependencias</button>
+  <button class="btn-back" onclick="mostrarPantallaInicio()"><i class="bi bi-house-door" aria-hidden="true"></i> Volver al Inicio</button>
+      </div>
       
       <div class="view-card">
         <div class="detail-header" style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; flex-wrap: wrap; gap: 15px;">
@@ -42,7 +44,13 @@ export const detalleMarkup = String.raw`<div id="pantallaDependencia" style="dis
             </div>
           </div>
 
-          <span class="detail-status-tag">ESTADO GENERAL DE RADICADOS</span>
+          <div class="detail-header-actions">
+            <span class="detail-status-tag">ESTADO GENERAL DE RADICADOS</span>
+            <button type="button" class="detail-logout" onclick="cerrarSesion(event)">
+              <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+              <span class="spinner" style="display:none;" aria-hidden="true"></span><span class="btn-logout-text">Cerrar sesión</span>
+            </button>
+          </div>
         </div>
 
         <div class="detail-current-period" aria-label="Mes y año actuales">

@@ -1,9 +1,26 @@
-#pantallaDependencia > .btn-back {
+#pantallaDependencia .detail-navigation-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+#pantallaDependencia .detail-navigation-actions > [hidden] {
+  display: none !important;
+}
+
+#pantallaDependencia .detail-navigation-actions[hidden] {
+  display: none !important;
+}
+
+#pantallaDependencia .detail-navigation-actions > .btn-back {
   display: inline-flex;
   min-height: 38px;
   align-items: center;
   gap: 8px;
-  margin: 0 0 12px;
+  margin: 0;
   padding: 8px 14px;
   border: 1px solid #c9e5d4;
   border-radius: 10px;
@@ -15,7 +32,7 @@
   transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
-#pantallaDependencia > .btn-back:hover {
+#pantallaDependencia .detail-navigation-actions > .btn-back:hover {
   transform: translateY(-1px);
   border-color: #a9d7ba;
   background: #f1faf4;
@@ -23,9 +40,49 @@
   color: #0b5632;
 }
 
-#pantallaDependencia > .btn-back:focus-visible,
+#pantallaDependencia .detail-navigation-actions > .btn-back:focus-visible,
 #pantallaDependencia .detail-filter-button:focus-visible {
   outline: 3px solid rgba(0, 168, 56, 0.22);
+  outline-offset: 2px;
+}
+
+#pantallaDependencia .detail-header > .detail-header-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  grid-column: 2;
+  grid-row: 1;
+  gap: 10px;
+}
+
+#pantallaDependencia .detail-header-actions .detail-logout {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid #f0caca;
+  border-radius: 10px;
+  background: #fffafa;
+  box-shadow: 0 3px 10px rgba(24, 50, 38, 0.07);
+  color: #b42323;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+#pantallaDependencia .detail-header-actions .detail-logout:hover {
+  transform: translateY(-1px);
+  border-color: #e8aaaa;
+  background: #fff1f1;
+  color: #991b1b;
+}
+
+#pantallaDependencia .detail-header-actions .detail-logout:focus-visible {
+  outline: 3px solid rgba(180, 35, 35, 0.2);
   outline-offset: 2px;
 }
 

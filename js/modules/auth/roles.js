@@ -13,6 +13,12 @@ const CUENTAS_FUNCIONARIO = {
   sisben: { dependencia: 'Sisben', email: 'sisben@arjona-bolivar.gov.co' },
   talentohumano: { dependencia: 'Talento Humano', email: 'talentohumano@arjona-bolivar.gov.co' },
   transito: { dependencia: 'Secretaría de Transito y Transporte', email: 'direcciondetransito@arjona-bolivar.gov.co' },
+  danielamartin: { dependencia: 'Secretaría de Transito y Transporte', email: 'daniela.martin@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Daniela Martin' },
+  yohanabarreto: { dependencia: 'Secretaría de Transito y Transporte', email: 'yohana.barreto@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Yohana Barreto' },
+  snaiderllerena: { dependencia: 'Secretaría de Transito y Transporte', email: 'snaider.llerena@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Snaider Llerena' },
+  ricardoperea: { dependencia: 'Secretaría de Transito y Transporte', email: 'ricardo.perea@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Ricardo Perea' },
+  nidiarios: { dependencia: 'Secretaría de Transito y Transporte', email: 'nidia.rios@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Nidia Rios' },
+  mariacfacetti: { dependencia: 'Secretaría de Transito y Transporte', email: 'maria.c.facetti@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Maria C. Facetti' },
   gestionsocial: { dependencia: 'Gestion Social', email: 'gestionsocialalcaldiaarjona@gmail.com' }
 };
 
@@ -62,7 +68,10 @@ export function obtenerCredencialLogin(usuario) {
     return {
       email: cuenta.email,
       rol: 'funcionario',
-      dependencia: cuenta.dependencia
+      dependencia: cuenta.dependencia,
+      ...(cuenta.funcionarioAsignado
+        ? { funcionarioAsignado: cuenta.funcionarioAsignado }
+        : {})
     };
   }
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nombreUsuario)) {
@@ -99,6 +108,8 @@ export function perfilCoincideCredencial(perfil, credencial, rolElegido = '') {
   if (credencial) {
     return perfil?.rol === credencial.rol
       && (!credencial.dependencia || perfil.dependencia === credencial.dependencia)
+      && (!credencial.funcionarioAsignado
+        || perfil.funcionarioAsignado === credencial.funcionarioAsignado)
       && (!rolElegido || perfil.rol === rolElegido);
   }
   return perfil?.rol === 'administrador'
@@ -186,4 +197,10 @@ export function puedeGestionarRadicado(dependencia) {
 
 export function obtenerDependenciaSesion() {
   return esFuncionario() ? perfilSesion.dependencia : '';
+}
+
+export function obtenerFuncionarioAsignadoSesion() {
+  return esFuncionario()
+    ? String(perfilSesion.funcionarioAsignado || '').trim()
+    : '';
 }

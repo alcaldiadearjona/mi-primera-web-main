@@ -63,8 +63,27 @@ El nombre de usuario determina la dependencia y el correo de inicio de sesión. 
 | sisben | Sisben | sisben@arjona-bolivar.gov.co |
 | talentohumano | Talento Humano | talentohumano@arjona-bolivar.gov.co |
 | transito | Secretaría de Transito y Transporte | direcciondetransito@arjona-bolivar.gov.co |
+| danielamartin | Secretaría de Transito y Transporte | daniela.martin@usuarios.pqrsalcaldiaarjona.invalid |
+| yohanabarreto | Secretaría de Transito y Transporte | yohana.barreto@usuarios.pqrsalcaldiaarjona.invalid |
+| snaiderllerena | Secretaría de Transito y Transporte | snaider.llerena@usuarios.pqrsalcaldiaarjona.invalid |
+| ricardoperea | Secretaría de Transito y Transporte | ricardo.perea@usuarios.pqrsalcaldiaarjona.invalid |
+| nidiarios | Secretaría de Transito y Transporte | nidia.rios@usuarios.pqrsalcaldiaarjona.invalid |
+| mariacfacetti | Secretaría de Transito y Transporte | maria.c.facetti@usuarios.pqrsalcaldiaarjona.invalid |
 | gestionsocial | Gestion Social | gestionsocialalcaldiaarjona@gmail.com |
 | admin | Administrador | majodabel19@gmail.com |
+
+Los perfiles individuales de Tránsito deben incluir el campo `funcionarioAsignado` para aplicar el filtro personal:
+
+```json
+{
+  "rol": "funcionario",
+  "nombre": "Daniela Martin",
+  "dependencia": "Secretaría de Transito y Transporte",
+  "funcionarioAsignado": "Daniela Martin"
+}
+```
+
+Repite el perfil cambiando el nombre de usuario y el valor de `funcionarioAsignado` para Yohana Barreto, Snaider Llerena, Ricardo Perea, Nidia Rios y Maria C. Facetti. Las cuentas individuales deben crearse en Firebase Authentication con el correo indicado en la tabla y el usuario correspondiente se ingresa sin el dominio del correo.
 
 El correo `alcaldia@arjona-bolivar.gov.co` queda reservado para Despacho; Administrador usa `majodabel19@gmail.com`, pues Firebase requiere correos únicos por cuenta.
 

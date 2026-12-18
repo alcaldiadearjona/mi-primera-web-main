@@ -8,7 +8,12 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
 import { db, RADICADOS_COLLECTION } from '../config/firebase-config.js';
 import { datosRadicados, dependenciaActual, establecerDatosRadicados } from '../data/radicados.js';
-import { esAdministrador, esFuncionario, obtenerDependenciaSesion } from '../modules/auth/roles.js';
+import {
+  esAdministrador,
+  esFuncionario,
+  obtenerDependenciaSesion,
+  obtenerFuncionarioAsignadoSesion
+} from '../modules/auth/roles.js';
 import { sumarDiasHabilesColombia } from '../utils/helpers.js';
 import { actualizarContadores, actualizarResumenRadicados } from '../modules/radicados/resumen.js';
 import { abrirDependencia } from '../modules/radicados/detalle.js';
@@ -27,6 +32,9 @@ export async function obtenerAnoInicialRadicados() {
       const condiciones = [];
       if (!esAdministrador() && esFuncionario()) {
         condiciones.push(where('dependencia', '==', obtenerDependenciaSesion()));
+        if (obtenerFuncionarioAsignadoSesion()) {
+          condiciones.push(where('funcionarioAsignado', '==', obtenerFuncionarioAsignadoSesion()));
+        }
       }
       if (!esAdministrador() && !esFuncionario()) {
         throw new Error('Se requiere una sesión autorizada para consultar los radicados.');
@@ -215,6 +223,9 @@ export async function cargarDatosDesdeFirebase(opciones = {}) {
     const condiciones = [];
     if (!esAdministrador() && esFuncionario()) {
       condiciones.push(where('dependencia', '==', obtenerDependenciaSesion()));
+      if (obtenerFuncionarioAsignadoSesion()) {
+        condiciones.push(where('funcionarioAsignado', '==', obtenerFuncionarioAsignadoSesion()));
+      }
     }
     if (!esAdministrador() && !esFuncionario()) {
       throw new Error('Se requiere una sesión autorizada para consultar los radicados.');

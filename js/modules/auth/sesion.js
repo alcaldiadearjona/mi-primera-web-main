@@ -26,6 +26,7 @@ import {
   obtenerCredencialLogin,
   obtenerCredencialPorCorreo,
   obtenerDependenciaSesion,
+  obtenerFuncionarioAsignadoSesion,
   obtenerPerfilSesion,
   perfilCoincideCredencial,
   puedeConsultarIAS,
@@ -237,10 +238,16 @@ function configurarTarjetasDependenciasFuncionario() {
 }
 
 function mostrarPantallaDespuesDeLogin() {
+  const funcionarioAsignado = Boolean(obtenerFuncionarioAsignadoSesion());
   const pantallaLogin = document.getElementById('pantalla-login');
   if (pantallaLogin) pantallaLogin.style.display = 'none';
-  document.getElementById('pantallaInicio').style.display = 'block';
+  document.getElementById('pantallaInicio').style.display = funcionarioAsignado ? 'none' : 'block';
   document.getElementById('vista-dependencias').style.display = 'none';
+  const accionesNavegacionDetalle = document.querySelector('#pantallaDependencia .detail-navigation-actions');
+  if (accionesNavegacionDetalle) accionesNavegacionDetalle.hidden = funcionarioAsignado;
+  document.querySelectorAll('#pantallaDependencia .btn-back').forEach(boton => {
+    boton.hidden = funcionarioAsignado;
+  });
 
   const nombre = esControlInterno()
     ? 'Control Interno'
@@ -416,7 +423,11 @@ async function configurarUsuario(usuario, rolElegido = '') {
 
     await inicializarTableroIAS();
     inicializarInformes();
-    window.mostrarPantallaInicio();
+    if (obtenerFuncionarioAsignadoSesion()) {
+      window.abrirDependencia(obtenerDependenciaSesion());
+    } else {
+      window.mostrarPantallaInicio();
+    }
     usuarioConfigurado = usuario.uid;
   })();
 
