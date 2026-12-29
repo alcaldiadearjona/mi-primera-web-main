@@ -237,11 +237,11 @@ function crearPdfMensajeContactenos(mensaje, idSeguimiento, nombrePdf) {
   var documentoTemporal = null;
   try {
     var htmlBlob = Utilities.newBlob(html, "text/html", nombreDocumento + ".html");
-    documentoTemporal = Drive.Files.create({
-      name: nombreDocumento,
+    documentoTemporal = Drive.Files.insert({
+      title: nombreDocumento,
       mimeType: "application/vnd.google-apps.document",
-      parents: [carpetaId]
-    }, htmlBlob, { fields: "id" });
+      parents: [{ id: carpetaId }]
+    }, htmlBlob, { convert: true, fields: "id" });
     var respuestaPdf = UrlFetchApp.fetch(
       "https://www.googleapis.com/drive/v3/files/"
         + encodeURIComponent(documentoTemporal.id)
@@ -1366,12 +1366,12 @@ function doPost(e) {
       etapaSolicitud = "convirtiendo el documento Word a PDF";
       var documentoTemporal = null;
       try {
-        documentoTemporal = Drive.Files.create({
-          name: String(data.nombreArchivo || "documento")
+        documentoTemporal = Drive.Files.insert({
+          title: String(data.nombreArchivo || "documento")
             .replace(/\.docx$/i, ""),
           mimeType: "application/vnd.google-apps.document",
-          parents: [folder.getId()]
-        }, blob, { fields: "id" });
+          parents: [{ id: folder.getId() }]
+        }, blob, { convert: true, fields: "id" });
         var urlExportacionPdf = "https://www.googleapis.com/drive/v3/files/"
           + encodeURIComponent(documentoTemporal.id)
           + "/export?mimeType=application%2Fpdf&alt=media";

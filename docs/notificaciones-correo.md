@@ -23,11 +23,11 @@ El Apps Script también puede revisar cada cinco minutos el buzón de Contácten
 Para habilitarlo:
 
 1. Abre el proyecto de Apps Script usando la cuenta que controla el buzón de Contáctenos y publica la versión actual de `Code.gs` y `appsscript.json`.
-2. En la configuración del proyecto de Apps Script, confirma que el proyecto de Google Cloud asociado tenga habilitada **Cloud Firestore API**. Concede a la cuenta que ejecuta el activador permiso para leer y escribir los documentos de Firestore del proyecto `pqrsalcaldiaarjona`.
+2. En el proyecto de Apps Script, agrega **Drive API v2** desde **Servicios +** (el código usa `Drive.Files.insert`) y confirma que la **Google Drive API** y **Cloud Firestore API** estén habilitadas en el proyecto de Google Cloud asociado. Concede a la cuenta que ejecuta el activador permiso para leer y escribir los documentos de Firestore del proyecto `pqrsalcaldiaarjona`.
 3. En **Configuración del proyecto > Propiedades del script**, crea `CONTACTENOS_EMAIL` con la dirección exacta del buzón o alias que recibe las comunicaciones.
-4. Ejecuta una vez `instalarTriggerCorreosContactenos` desde el editor de Apps Script y autoriza Gmail, Firestore y los activadores. El activador se ejecutará como la cuenta que lo instaló; esa cuenta debe poder enviar correo desde el remitente institucional configurado en Gmail.
+4. Ejecuta una vez `instalarTriggerCorreosContactenos` desde el editor de Apps Script y autoriza Gmail, Drive, Firestore y los activadores. El activador se ejecutará como la cuenta que lo instaló; esa cuenta debe poder enviar correo desde el remitente institucional configurado en Gmail.
 
-La instalación establece el inicio del procesamiento en ese momento; no importa correos antiguos que ya estuvieran en la bandeja de entrada. La creación del radicado y el consecutivo se confirman juntos en una transacción de Firestore; si falla el envío del acuse, el siguiente ciclo intenta enviar el acuse pendiente sin asignar otro consecutivo.
+La instalación establece el inicio del procesamiento en ese momento; no importa correos antiguos que ya estuvieran en la bandeja de entrada. La creación del radicado y el consecutivo se confirman juntos en una transacción de Firestore; si falla la generación del PDF o el envío del acuse, el siguiente ciclo intenta procesar el mismo correo sin asignar otro consecutivo. Tras habilitar Drive API, se puede ejecutar `procesarCorreosContactenos` manualmente para reintentar de inmediato.
 
 ## Publicar reglas de Firestore
 

@@ -7,6 +7,16 @@ import vm from 'node:vm';
 
 const scriptPath = fileURLToPath(new URL('../apps-script/Code.gs', import.meta.url));
 const script = readFileSync(scriptPath, 'utf8');
+const manifestPath = fileURLToPath(new URL('../apps-script/appsscript.json', import.meta.url));
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+test('declara Drive API avanzada v2 para generar PDF de correos', () => {
+  assert.ok(manifest.dependencies.enabledAdvancedServices.some(servicio => (
+    servicio.userSymbol === 'Drive'
+    && servicio.serviceId === 'drive'
+    && servicio.version === 'v2'
+  )));
+});
 
 function camposFirestore(valores) {
   return Object.fromEntries(Object.entries(valores).map(([clave, valor]) => {
@@ -67,6 +77,7 @@ function crearEntorno({
   let siguienteDocumentoTemporal = 0;
   const archivosDrive = new Map();
   const documentosTemporales = new Map();
+  const insercionesDrive = [];
   const blobsExportados = [];
   const htmlImportados = [];
   const contexto = {
@@ -122,7 +133,8 @@ function crearEntorno({
     },
     Drive: {
       Files: {
-        create(metadata, blob) {
+        insert(metadata, blob, opciones) {
+          insercionesDrive.push({ metadata, opciones });
           siguienteDocumentoTemporal += 1;
           const id = `temporal-${siguienteDocumentoTemporal}`;
           documentosTemporales.set(id, { metadata, blob });
@@ -253,6 +265,7 @@ function crearEntorno({
     mensaje,
     archivosDrive,
     documentosTemporales,
+    insercionesDrive,
     blobsExportados,
     htmlImportados
   };
@@ -298,6 +311,12 @@ test('registra el correo con el consecutivo anual y envía el acuse con membrete
   assert.equal(entorno.archivosDrive.size, 1);
   assert.equal(entorno.blobsExportados.length, 1);
   assert.equal(entorno.documentosTemporales.size, 0);
+  assert.equal(entorno.insercionesDrive.length, 1);
+  assert.ok(entorno.insercionesDrive[0].metadata.title);
+  assert.equal(entorno.insercionesDrive[0].metadata.mimeType, 'application/vnd.google-apps.document');
+  assert.equal(entorno.insercionesDrive[0].metadata.parents[0].id, '1yRe1EEuSPXrv-ssv_qmpuY6oKmSxsRDw');
+  assert.equal(entorno.insercionesDrive[0].opciones.convert, true);
+  assert.equal(entorno.insercionesDrive[0].opciones.fields, 'id');
   assert.match(entorno.htmlImportados[0], /Solicito información sobre &lt;mi trámite&gt;\./);
   assert.match(entorno.archivosDrive.values().next().value.nombre, /_mensaje\.pdf$/);
   assert.equal(entorno.correosEnviados.length, 1);
