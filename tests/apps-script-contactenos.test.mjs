@@ -44,7 +44,13 @@ function crearEntorno({
   autoSubmitted = '',
   adjuntos = [],
   cuerpoTexto = 'Solicito información sobre <mi trámite>.',
-  cuerpoHtml = '<p>cuerpo html</p>'
+  cuerpoHtml = '<p>cuerpo html</p>',
+  from = '"<img src=x>" <ciudadano@example.com>',
+  asunto = 'Consulta <urgente>',
+  falloPrimerReenvioA = '',
+  to = 'contactenos@arjona.gov.co',
+  cc = '',
+  bcc = ''
 } = {}) {
   const correoBuzon = 'contactenos@arjona.gov.co';
   const fechaRevision = Date.now() - 60000;
@@ -57,6 +63,7 @@ function crearEntorno({
     }]
   ]);
   const correosEnviados = [];
+  const correosReenviados = [];
   let mensajeMarcadoLeido = false;
   const propiedades = new Map([
     ['CONTACTENOS_EMAIL', correoBuzon],
@@ -64,18 +71,29 @@ function crearEntorno({
   ]);
   const mensaje = {
     getDate: () => fechaMensaje,
-    getFrom: () => '"<img src=x>" <ciudadano@example.com>',
+    getFrom: () => from,
     getId: () => idMensaje,
+    getTo: () => to,
+    getCc: () => cc,
+    getBcc: () => bcc,
     getHeader: nombre => nombre === 'Auto-Submitted' ? autoSubmitted : '',
     getPlainBody: () => cuerpoTexto,
     getBody: () => cuerpoHtml,
-    getSubject: () => 'Consulta <urgente>',
+    getSubject: () => asunto,
     getAttachments: () => adjuntos,
+    forward: destinatario => {
+      if (destinatario === destinatarioConFalloPendiente) {
+        destinatarioConFalloPendiente = '';
+        throw new Error(`Fallo temporal de reenvío a ${destinatario}`);
+      }
+      correosReenviados.push(destinatario);
+    },
     markRead: () => {
       mensajeMarcadoLeido = true;
     }
   };
   let falloPendiente = falloPrimerEnvio;
+  let destinatarioConFalloPendiente = falloPrimerReenvioA;
   let siguienteTransaccion = 0;
   let siguienteArchivo = 0;
   let siguienteDocumentoTemporal = 0;
@@ -263,6 +281,7 @@ function crearEntorno({
   return {
     contexto,
     correosEnviados,
+    correosReenviados,
     radicados,
     propiedades,
     correoBuzon,
@@ -327,6 +346,7 @@ test('registra el correo con el consecutivo anual y envía el acuse con membrete
   assert.equal(entorno.correosEnviados.length, 1);
   assert.equal(entorno.correosEnviados[0].to, 'ciudadano@example.com');
   assert.equal(entorno.correosEnviados[0].subject, 'Acuse de recibo - R-2026-04381');
+  assert.equal(entorno.correosReenviados.length, 0);
   assert.match(entorno.correosEnviados[0].htmlBody, /R-2026-04381/);
   assert.match(entorno.correosEnviados[0].htmlBody, /&lt;img src=x&gt;/);
   assert.equal(entorno.mensajeMarcadoLeido(), true);
@@ -351,6 +371,148 @@ test('reintenta el acuse fallido sin crear un segundo radicado', () => {
   assert.equal(entorno.correosEnviados.length, 1);
   assert.equal(entorno.archivosDrive.size, 1);
   assert.equal(entorno.mensajeMarcadoLeido(), true);
+});
+
+test('reenvía una sola vez a Tránsito si el asunto o cuerpo contiene la palabra', () => {
+  const entorno = crearEntorno({
+    asunto: 'Reporte de movilidad',
+    cuerpoTexto: 'Se solicita orientación sobre el tránsito municipal y el juzgado.'
+  });
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.deepEqual(entorno.correosReenviados, ['pqrstransito@arjona-bolivar.gov.co']);
+  const hash = entorno.contexto.Utilities.base64EncodeWebSafe(
+    entorno.contexto.Utilities.computeDigest('SHA-256', 'gmail-message-1', 'UTF-8')
+  ).replace(/=+$/g, '');
+  const seguimiento = datosFirestore(entorno.radicados.get(`correoContactenos/${hash}`).fields);
+  assert.equal(seguimiento.correoTransitoEnviado, true);
+  assert.equal(seguimiento.correoTransitoDestinatario, 'pqrstransito@arjona-bolivar.gov.co');
+  assert.equal(entorno.mensajeMarcadoLeido(), true);
+  entorno.propiedades.set('CONTACTENOS_LAST_CHECK_MS', '1');
+  entorno.contexto.procesarCorreosContactenos();
+  assert.deepEqual(entorno.correosReenviados, ['pqrstransito@arjona-bolivar.gov.co']);
+  assert.equal(entorno.correosEnviados.length, 1);
+});
+
+test('reenvía una sola vez a Jurídica y Notificación Judicial si dice juzgado sin tránsito', () => {
+  const entorno = crearEntorno({ asunto: 'Solicitud dirigida al JUZGADO' });
+  const destinatarios = [
+    'juridica@arjona-bolivar.gov.co',
+    'notificacionjudicial@arjona-bolivar.gov.co'
+  ];
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.deepEqual(entorno.correosReenviados, destinatarios);
+  const hash = entorno.contexto.Utilities.base64EncodeWebSafe(
+    entorno.contexto.Utilities.computeDigest('SHA-256', 'gmail-message-1', 'UTF-8')
+  ).replace(/=+$/g, '');
+  const seguimiento = datosFirestore(entorno.radicados.get(`correoContactenos/${hash}`).fields);
+  assert.equal(seguimiento.correoJuzgadoJuridicaEnviado, true);
+  assert.equal(seguimiento.correoJuzgadoJuridicaDestinatario, destinatarios[0]);
+  assert.equal(seguimiento.correoJuzgadoNotificacionEnviado, true);
+  assert.equal(seguimiento.correoJuzgadoNotificacionDestinatario, destinatarios[1]);
+  entorno.propiedades.set('CONTACTENOS_LAST_CHECK_MS', '1');
+  entorno.contexto.procesarCorreosContactenos();
+  assert.deepEqual(entorno.correosReenviados, destinatarios);
+  assert.equal(entorno.correosEnviados.length, 1);
+});
+
+test('si ya se envió a un destinatario judicial, el reintento no envía a ninguno otra vez', () => {
+  const destinatarioJuridica = 'juridica@arjona-bolivar.gov.co';
+  const destinatarioNotificacion = 'notificacionjudicial@arjona-bolivar.gov.co';
+  const entorno = crearEntorno({
+    cuerpoTexto: 'Comunicación para el juzgado.',
+    falloPrimerReenvioA: destinatarioNotificacion
+  });
+
+  assert.throws(
+    () => entorno.contexto.procesarCorreosContactenos(),
+    /Fallo temporal de reenvío/
+  );
+  assert.deepEqual(entorno.correosReenviados, [destinatarioJuridica]);
+  assert.equal(entorno.mensajeMarcadoLeido(), false);
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.deepEqual(entorno.correosReenviados, [destinatarioJuridica]);
+  assert.equal(entorno.correosEnviados.length, 1);
+  assert.equal(entorno.mensajeMarcadoLeido(), false);
+});
+
+test('no reenvía el correo judicial si el mensaje original ya iba dirigido a ambas dependencias', () => {
+  const juridica = 'juridica@arjona-bolivar.gov.co';
+  const notificacion = 'notificacionjudicial@arjona-bolivar.gov.co';
+  const entorno = crearEntorno({
+    asunto: 'Solicitud para el juzgado',
+    cuerpoTexto: 'Solicito revisar la notificación judicial urgente.',
+    to: `Contáctenos <contactenos@arjona.gov.co>, ${juridica}`,
+    cc: `Notificación Judicial <${notificacion}>`
+  });
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.deepEqual(entorno.correosReenviados, []);
+  const hash = entorno.contexto.Utilities.base64EncodeWebSafe(
+    entorno.contexto.Utilities.computeDigest('SHA-256', 'gmail-message-1', 'UTF-8')
+  ).replace(/=+$/g, '');
+  const seguimiento = datosFirestore(entorno.radicados.get(`correoContactenos/${hash}`).fields);
+  assert.equal(seguimiento.correoJuzgadoJuridicaEnviado, true);
+  assert.equal(seguimiento.correoJuzgadoNotificacionEnviado, true);
+  assert.equal(entorno.mensajeMarcadoLeido(), true);
+});
+
+test('reenvía solo a la dependencia judicial que no estaba incluida en el original', () => {
+  const juridica = 'juridica@arjona-bolivar.gov.co';
+  const notificacion = 'notificacionjudicial@arjona-bolivar.gov.co';
+  const entorno = crearEntorno({
+    asunto: 'Solicitud para el juzgado',
+    cuerpoTexto: 'Favor revisar el oficio judicial.',
+    to: juridica
+  });
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.deepEqual(entorno.correosReenviados, [notificacion]);
+  const hash = entorno.contexto.Utilities.base64EncodeWebSafe(
+    entorno.contexto.Utilities.computeDigest('SHA-256', 'gmail-message-1', 'UTF-8')
+  ).replace(/=+$/g, '');
+  const seguimiento = datosFirestore(entorno.radicados.get(`correoContactenos/${hash}`).fields);
+  assert.equal(seguimiento.correoJuzgadoJuridicaEnviado, true);
+  assert.equal(seguimiento.correoJuzgadoNotificacionEnviado, true);
+  assert.equal(entorno.mensajeMarcadoLeido(), true);
+});
+
+test('no reenvía a Tránsito si el mensaje original ya lo incluía como destinatario', () => {
+  const transito = 'pqrstransito@arjona-bolivar.gov.co';
+  const entorno = crearEntorno({
+    asunto: 'Reporte de movilidad',
+    cuerpoTexto: 'Se solicita orientación sobre el tránsito municipal.',
+    bcc: `PQR Tránsito <${transito}>`
+  });
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.deepEqual(entorno.correosReenviados, []);
+  const hash = entorno.contexto.Utilities.base64EncodeWebSafe(
+    entorno.contexto.Utilities.computeDigest('SHA-256', 'gmail-message-1', 'UTF-8')
+  ).replace(/=+$/g, '');
+  const seguimiento = datosFirestore(entorno.radicados.get(`correoContactenos/${hash}`).fields);
+  assert.equal(seguimiento.correoTransitoEnviado, true);
+  assert.equal(seguimiento.correoTransitoDestinatario, transito);
+  assert.equal(entorno.mensajeMarcadoLeido(), true);
+});
+
+test('mantiene sin leer los correos de remitentes del dominio institucional', () => {
+  const entorno = crearEntorno({
+    from: 'Secretaría de Hacienda <hacienda@arjona-bolivar.gov.co>'
+  });
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.equal(entorno.correosEnviados.length, 1);
+  assert.equal(entorno.mensajeMarcadoLeido(), false);
 });
 
 test('guarda todos los PDF válidos en Drive y los asocia al radicado pendiente', () => {

@@ -6,6 +6,22 @@ var CONTACTENOS_LAST_CHECK_PROPERTY = "CONTACTENOS_LAST_CHECK_MS";
 var CONTACTENOS_INITIAL_SEQUENCE_2026 = 4380;
 var CONTACTENOS_MAX_BODY_LENGTH = 20000;
 var CONTACTENOS_DRIVE_FOLDER_ID = "1yRe1EEuSPXrv-ssv_qmpuY6oKmSxsRDw";
+var CONTACTENOS_TRANSITO_FORWARD_EMAIL = "pqrstransito@arjona-bolivar.gov.co";
+var CONTACTENOS_JUZGADO_FORWARD_DESTINATARIOS = [
+  {
+    email: "juridica@arjona-bolivar.gov.co",
+    enviadoField: "correoJuzgadoJuridicaEnviado",
+    destinatarioField: "correoJuzgadoJuridicaDestinatario",
+    fechaField: "correoJuzgadoJuridicaEnviadoEn"
+  },
+  {
+    email: "notificacionjudicial@arjona-bolivar.gov.co",
+    enviadoField: "correoJuzgadoNotificacionEnviado",
+    destinatarioField: "correoJuzgadoNotificacionDestinatario",
+    fechaField: "correoJuzgadoNotificacionEnviadoEn"
+  }
+];
+var CONTACTENOS_DOMINIO_INTERNO = "@arjona-bolivar.gov.co";
 
 function instalarTriggerCorreosContactenos() {
   var propiedades = PropertiesService.getScriptProperties();
@@ -56,8 +72,18 @@ function procesarCorreosContactenos() {
           var fechaMensaje = mensaje.getDate().getTime();
           if (fechaMensaje < ultimaRevision || fechaMensaje > inicioEjecucion) return;
           if (esCorreoAutomaticoContactenos(mensaje, correoBuzon)) return;
-          registrarYResponderCorreoContactenos(mensaje);
-          mensaje.markRead();
+          var idSeguimiento = registrarYResponderCorreoContactenos(mensaje);
+          reenviarCorreoTransitoContactenos(mensaje, idSeguimiento);
+          var reenvioJuzgadoCompleto = reenviarCorreoJuzgadoContactenos(
+            mensaje,
+            idSeguimiento
+          );
+          if (
+            !esRemitenteDominioInternoContactenos(mensaje)
+            && reenvioJuzgadoCompleto !== false
+          ) {
+            mensaje.markRead();
+          }
         });
       });
       inicioPagina += hilos.length;
@@ -89,18 +115,174 @@ function extraerCorreoContactenos(campoFrom) {
   return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(correo) ? correo : "";
 }
 
+function esRemitenteDominioInternoContactenos(mensaje) {
+  var remitente = extraerCorreoContactenos(mensaje.getFrom()).toLowerCase();
+  return remitente.endsWith(CONTACTENOS_DOMINIO_INTERNO);
+}
+
+function contienePalabraTransitoContactenos(mensaje) {
+  return contienePalabraEnCorreoContactenos(mensaje, "transito");
+}
+
+function contienePalabraEnCorreoContactenos(mensaje, palabra) {
+  var contenido = String(mensaje.getSubject() || "")
+    + "\n" + obtenerCuerpoTextoContactenos(mensaje);
+  var normalizado = normalizarTextoContactenos(contenido);
+  return new RegExp("\\b" + palabra + "\\b").test(normalizado);
+}
+
+function normalizarTextoContactenos(texto) {
+  return String(texto || "").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function mensajeIncluyeDestinatarioContactenos(mensaje, correoDestino) {
+  var destinatarios = [mensaje.getTo(), mensaje.getCc(), mensaje.getBcc()].join(" ");
+  var direcciones = destinatarios.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
+  return direcciones.some(function(direccion) {
+    return direccion.toLowerCase() === correoDestino.toLowerCase();
+  });
+}
+
+function registrarDestinatarioIncluidoContactenos(
+  rutaSeguimiento,
+  registroSeguimiento,
+  destinatario,
+  mensajeOriginal
+) {
+  var camposActualizados = {};
+  camposActualizados[destinatario.enviadoField] = true;
+  camposActualizados[destinatario.destinatarioField] = destinatario.email;
+  camposActualizados[destinatario.fechaField] = mensajeOriginal.getDate().toISOString();
+  actualizarCamposFirestoreContactenos(rutaSeguimiento, camposActualizados);
+  Object.keys(camposActualizados).forEach(function(campo) {
+    registroSeguimiento[campo] = camposActualizados[campo];
+  });
+}
+
+function reenviarCorreoTransitoContactenos(mensaje, idSeguimiento) {
+  if (!contienePalabraTransitoContactenos(mensaje)) return;
+
+  var rutaSeguimiento = "correoContactenos/" + idSeguimiento;
+  var registroSeguimiento = obtenerRegistroSeguimientoReenvioContactenos(rutaSeguimiento);
+  var destinatario = {
+    email: CONTACTENOS_TRANSITO_FORWARD_EMAIL,
+    enviadoField: "correoTransitoEnviado",
+    destinatarioField: "correoTransitoDestinatario",
+    fechaField: "correoTransitoEnviadoEn"
+  };
+  if (mensajeIncluyeDestinatarioContactenos(mensaje, destinatario.email)) {
+    registrarDestinatarioIncluidoContactenos(
+      rutaSeguimiento,
+      registroSeguimiento,
+      destinatario,
+      mensaje
+    );
+    return;
+  }
+  reenviarUnaVezContactenos(mensaje, rutaSeguimiento, registroSeguimiento, destinatario);
+}
+
+function reenviarCorreoJuzgadoContactenos(mensaje, idSeguimiento) {
+  if (
+    !contienePalabraEnCorreoContactenos(mensaje, "juzgado")
+    || contienePalabraTransitoContactenos(mensaje)
+  ) return true;
+
+  var rutaSeguimiento = "correoContactenos/" + idSeguimiento;
+  var registroSeguimiento = obtenerRegistroSeguimientoReenvioContactenos(rutaSeguimiento);
+  var destinatarioOriginalEncontrado = false;
+  CONTACTENOS_JUZGADO_FORWARD_DESTINATARIOS.forEach(function(destinatario) {
+    if (!mensajeIncluyeDestinatarioContactenos(mensaje, destinatario.email)) return;
+    registrarDestinatarioIncluidoContactenos(
+      rutaSeguimiento,
+      registroSeguimiento,
+      destinatario,
+      mensaje
+    );
+    destinatarioOriginalEncontrado = true;
+  });
+  if (destinatarioOriginalEncontrado) {
+    CONTACTENOS_JUZGADO_FORWARD_DESTINATARIOS.forEach(function(destinatario) {
+      reenviarUnaVezContactenos(
+        mensaje,
+        rutaSeguimiento,
+        registroSeguimiento,
+        destinatario
+      );
+    });
+    return true;
+  }
+
+  var estadosEnvio = CONTACTENOS_JUZGADO_FORWARD_DESTINATARIOS.map(
+    function(destinatario) {
+      var destinatarioGuardado = registroSeguimiento[destinatario.destinatarioField];
+      return registroSeguimiento[destinatario.enviadoField] === true
+        && (!destinatarioGuardado || destinatarioGuardado === destinatario.email);
+    }
+  );
+  if (estadosEnvio.some(Boolean)) {
+    if (!estadosEnvio.every(Boolean)) {
+      Logger.log(
+        "El correo de juzgado ya se había enviado a una dirección; se omite el reenvío a ambas para evitar duplicados."
+      );
+      return false;
+    }
+    return true;
+  }
+
+  CONTACTENOS_JUZGADO_FORWARD_DESTINATARIOS.forEach(function(destinatario) {
+    reenviarUnaVezContactenos(
+      mensaje,
+      rutaSeguimiento,
+      registroSeguimiento,
+      destinatario
+    );
+  });
+  return true;
+}
+
+function obtenerRegistroSeguimientoReenvioContactenos(rutaSeguimiento) {
+  var documentoSeguimiento = leerDocumentoFirestoreContactenos(rutaSeguimiento);
+  if (!documentoSeguimiento) {
+    throw new Error("No se encontró el seguimiento del correo para el reenvío automático.");
+  }
+  return decodificarCamposFirestoreContactenos(documentoSeguimiento.fields || {});
+}
+
+function reenviarUnaVezContactenos(
+  mensaje,
+  rutaSeguimiento,
+  registroSeguimiento,
+  destinatario
+) {
+  var destinatarioGuardado = registroSeguimiento[destinatario.destinatarioField];
+  if (
+    registroSeguimiento[destinatario.enviadoField] === true
+    && (!destinatarioGuardado || destinatarioGuardado === destinatario.email)
+  ) return;
+
+  mensaje.forward(destinatario.email);
+  var camposActualizados = {};
+  camposActualizados[destinatario.enviadoField] = true;
+  camposActualizados[destinatario.destinatarioField] = destinatario.email;
+  camposActualizados[destinatario.fechaField] = new Date().toISOString();
+  actualizarCamposFirestoreContactenos(rutaSeguimiento, camposActualizados);
+  Object.keys(camposActualizados).forEach(function(campo) {
+    registroSeguimiento[campo] = camposActualizados[campo];
+  });
+}
+
 function registrarYResponderCorreoContactenos(mensaje) {
   var email = extraerCorreoContactenos(mensaje.getFrom());
   if (!email) throw new Error("El mensaje del buzón Contáctenos no tiene un remitente válido.");
   var idMensaje = String(mensaje.getId() || "");
   if (!idMensaje) throw new Error("Gmail no devolvió el identificador del mensaje recibido.");
 
-  var digest = Utilities.computeDigest(
-    Utilities.DigestAlgorithm.SHA_256,
-    idMensaje,
-    Utilities.Charset.UTF_8
-  );
-  var idSeguimiento = Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, "");
+  var idSeguimiento = obtenerIdSeguimientoCorreoContactenos(idMensaje);
   var rutaSeguimiento = "correoContactenos/" + idSeguimiento;
   var documentoSeguimiento = leerDocumentoFirestoreContactenos(rutaSeguimiento);
   var registroSeguimiento;
@@ -123,7 +305,7 @@ function registrarYResponderCorreoContactenos(mensaje) {
     actualizarDocumentoFirestoreContactenos(rutaSeguimiento, registroSeguimiento);
   }
 
-  if (registroSeguimiento.correoEnviado === true) return;
+  if (registroSeguimiento.correoEnviado === true) return idSeguimiento;
   MailApp.sendEmail({
     to: email,
     subject: "Acuse de recibo - " + registroSeguimiento.radicado,
@@ -134,6 +316,16 @@ function registrarYResponderCorreoContactenos(mensaje) {
   registroSeguimiento.correoEnviado = true;
   registroSeguimiento.correoEnviadoEn = new Date().toISOString();
   actualizarDocumentoFirestoreContactenos(rutaSeguimiento, registroSeguimiento);
+  return idSeguimiento;
+}
+
+function obtenerIdSeguimientoCorreoContactenos(idMensaje) {
+  var digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    idMensaje,
+    Utilities.Charset.UTF_8
+  );
+  return Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, "");
 }
 
 function guardarAdjuntosPdfContactenos(mensaje, idSeguimiento) {
@@ -361,6 +553,15 @@ function crearRadicadoCorreoContactenos(mensaje, email, idMensaje, rutaSeguimien
         radicado: idRadicado,
         correoEnviado: false,
         correoEnviadoEn: "",
+        correoTransitoEnviado: false,
+        correoTransitoDestinatario: "",
+        correoTransitoEnviadoEn: "",
+        correoJuzgadoJuridicaEnviado: false,
+        correoJuzgadoJuridicaDestinatario: "",
+        correoJuzgadoJuridicaEnviadoEn: "",
+        correoJuzgadoNotificacionEnviado: false,
+        correoJuzgadoNotificacionDestinatario: "",
+        correoJuzgadoNotificacionEnviadoEn: "",
         fechaCreacion: new Date().toISOString(),
         remitente: remitente,
         asunto: String(mensaje.getSubject() || "(Sin asunto)").slice(0, 500),
