@@ -562,6 +562,52 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   overflow-wrap: anywhere;
 }
 
+.pqrs-pending-archive-button {
+  min-height: 42px;
+  padding: 7px 11px;
+  border: 1px solid #b7d6c2;
+  border-radius: 7px;
+  background: #f0fdf4;
+  color: #166534;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pqrs-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.pqrs-form-actions .btn-guardar,
+.pqrs-form-actions .pqrs-pending-archive-button {
+  margin-top: 15px;
+}
+
+.pqrs-pending-archive-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.pqrs-pending-archive-entry {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid #e3eaf0;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.pqrs-pending-archive-entry a {
+  justify-self: start;
+  color: #166534;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .pqrs-pending-item:not(:disabled):hover,
 .pqrs-pending-item:not(:disabled):focus-visible {
   border-color: #16804a;

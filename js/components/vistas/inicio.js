@@ -291,12 +291,17 @@ export const inicioMarkup = String.raw`<div id="pantallaInicio">
             </div>
                 </div>
 
-                <button type="submit" id="btnGuardarRadicado" class="btn-guardar">
-                  <svg id="spinnerGuardarRadicado" style="display: none; width: 18px; height: 18px; animation: girar 0.8s linear infinite;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
-                  </svg>
-                  <span id="textoBtnGuardar">Guardar Radicado</span>
-                </button>
+                <div class="pqrs-form-actions">
+                  <button type="submit" id="btnGuardarRadicado" class="btn-guardar">
+                    <svg id="spinnerGuardarRadicado" style="display: none; width: 18px; height: 18px; animation: girar 0.8s linear infinite;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+                    </svg>
+                    <span id="textoBtnGuardar">Guardar Radicado</span>
+                  </button>
+                  <button type="button" id="btnArchivarParaConocimiento" class="pqrs-pending-archive-button" hidden>
+                    Archivar para conocimiento
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -394,6 +399,16 @@ export const inicioMarkup = String.raw`<div id="pantallaInicio">
             <p class="pqrs-pending-order-hint">Cada solicitud puede ser gestionada por una persona a la vez. Puedes reservar un pendiente disponible.</p>
             <div id="listaPQRSFpendientes" class="pqrs-pending-list" aria-live="polite">
               <p class="pqrs-pending-empty">Cargando PQRS pendientes…</p>
+            </div>
+          </section>
+
+          <section id="pqrsConocimientoArchivadas" class="pqrs-pending-section" aria-labelledby="tituloPQRSConocimiento" hidden>
+            <div class="pqrs-pending-heading">
+              <h3 id="tituloPQRSConocimiento">Para conocimiento / Archivados</h3>
+            </div>
+            <p class="pqrs-pending-order-hint">Comunicaciones informativas cerradas por Marcela. Conservan su radicado y documentos.</p>
+            <div id="listaPQRSConocimientoArchivadas" class="pqrs-pending-list" aria-live="polite">
+              <p class="pqrs-pending-empty">Cargando archivo...</p>
             </div>
           </section>
 

@@ -29,6 +29,7 @@ import {
   COLECCION_CONSULTA_PUBLICA,
   sincronizarConsultaPublicaRadicado
 } from '../../services/consulta-publica.js';
+import { confirmarAccion, mostrarAviso } from '../ui/avisos.js';
 import {
   esAdministrador,
   esCiudadano,
@@ -38,7 +39,6 @@ import {
   obtenerPerfilSesion,
   puedeConsultarPQRSFPendientes
 } from '../auth/roles.js';
-import { mostrarAviso } from '../ui/avisos.js';
 import { informarResultadoNotificacionCorreo } from './notificaciones-correo.js';
 
 const COLECCION_SECUENCIAS_ENTRADA = 'radicadosEntradaSecuencias';
@@ -331,6 +331,17 @@ function establecerModoFormularioPQRSF(modo) {
   if (botonGuardar) {
     botonGuardar.disabled = modo === 'gestion' && !radicadoPendienteGestion;
   }
+  const botonArchivar = document.getElementById('btnArchivarParaConocimiento');
+  if (botonArchivar) {
+    botonArchivar.hidden = !(
+      modo === 'gestion'
+      && Boolean(radicadoPendienteGestion)
+      && datosPendienteGestion?.origenSolicitud === 'recepcion'
+      && Boolean(datosPendienteGestion?.correoOrigenId)
+      && obtenerCanalPendientesSesion() === 'Virtual'
+      && obtenerPerfilSesion()?.rol === 'administrador'
+    );
+  }
 }
 
 function obtenerFechaBogota(fecha) {
@@ -338,6 +349,15 @@ function obtenerFechaBogota(fecha) {
     timeZone: 'America/Bogota',
     year: 'numeric'
   }).format(fecha);
+}
+
+function obtenerFechaActualBogota() {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
 }
 
 function actualizarFechaHoraRecepcion(fecha) {
@@ -1198,6 +1218,190 @@ async function consultarEstadoCiudadano(event) {
   } catch (error) {
     console.error('No fue posible consultar el estado del radicado:', error);
     resultado.textContent = 'No fue posible realizar la consulta. Dirígete a la Ventanilla Única de la Alcaldía Municipal.';
+  }
+}
+
+async function archivarCorreoParaConocimiento(registro, boton) {
+  const usuario = auth.currentUser;
+  if (
+    !usuario?.uid
+    || !registro?.correoOrigenId
+    || registro.origenSolicitud !== 'recepcion'
+    || !esAdministrador()
+    || obtenerCanalPendientesSesion() !== 'Virtual'
+  ) {
+    await mostrarAviso('Solo Marcela puede archivar correos recibidos para conocimiento.', {
+      tipo: 'warning'
+    });
+    return;
+  }
+
+  const confirmado = await confirmarAccion(
+    `El radicado ${registro.radicado || 'sin número'} se cerrará como “Para Conocimiento”. No se enviará a ninguna dependencia y se conservarán el correo y sus PDF en el archivo.`,
+    { titulo: 'Archivar para conocimiento', aceptarTexto: 'Archivar' }
+  );
+  if (!confirmado) return;
+
+  boton.disabled = true;
+  boton.setAttribute('aria-busy', 'true');
+  try {
+    const referencia = doc(db, RADICADOS_COLLECTION, registro.id);
+    const perfil = obtenerPerfilSesion();
+    const nombreGestor = String(perfil?.nombre || usuario.email || 'Marcela');
+    const fechaGestion = obtenerFechaActualBogota();
+    await runTransaction(db, async transaccion => {
+      const pendiente = await transaccion.get(referencia);
+      if (!pendiente.exists() || pendiente.data().estado !== 'PENDIENTE_GESTION') {
+        throw new Error('Este correo ya no está pendiente por gestionar.');
+      }
+      const datosPendiente = pendiente.data();
+      if (
+        datosPendiente.origenSolicitud !== 'recepcion'
+        || !datosPendiente.correoOrigenId
+      ) {
+        throw new Error('Este registro no corresponde a un correo de Contáctenos.');
+      }
+      if (
+        datosPendiente.gestionAsignadaUid
+        && datosPendiente.gestionAsignadaUid !== usuario.uid
+      ) {
+        throw new Error(
+          `Este pendiente está reservado por ${datosPendiente.gestionAsignadaNombre || 'otra persona'}.`
+        );
+      }
+      transaccion.update(referencia, {
+        estado: 'CERRADO',
+        otrosEstados: 'Para Conocimiento',
+        fechaCargaRespuesta: fechaGestion,
+        paraConocimientoPor: nombreGestor,
+        paraConocimientoEn: new Date().toISOString(),
+        gestionAsignadaUid: '',
+        gestionAsignadaNombre: '',
+        gestionAsignadaEn: '',
+        gestionAsignadaPresenciaToken: ''
+      });
+    });
+
+    radicadoPendienteGestion = '';
+    datosPendienteGestion = null;
+    document.getElementById('pqrsForm')?.reset();
+    document.getElementById('listaAdjuntosSolicitudOriginal')?.replaceChildren();
+    establecerModoFormularioPQRSF('gestion');
+    establecerDependenciasGestion({});
+    await Promise.all([
+      cargarPQRSFPendientes(),
+      cargarPQRSConocimientoArchivadas()
+    ]);
+    await mostrarAviso(
+      `El radicado ${registro.radicado || ''} quedó archivado para conocimiento.`,
+      { tipo: 'success', titulo: 'Correo archivado' }
+    );
+  } catch (error) {
+    console.error('No fue posible archivar el correo para conocimiento:', error);
+    await mostrarAviso(
+      `No fue posible archivar el correo: ${error.message || 'error desconocido.'}`,
+      { tipo: 'error' }
+    );
+  } finally {
+    if (boton.isConnected) {
+      boton.disabled = false;
+      boton.removeAttribute('aria-busy');
+    }
+  }
+}
+
+async function cargarPQRSConocimientoArchivadas() {
+  const lista = document.getElementById('listaPQRSConocimientoArchivadas');
+  if (!lista) return;
+  lista.replaceChildren();
+
+  try {
+    const archivadas = await getDocs(query(
+      collection(db, RADICADOS_COLLECTION),
+      where('otrosEstados', '==', 'Para Conocimiento')
+    ));
+    const registros = archivadas.docs
+      .map(documento => ({ id: documento.id, ...documento.data() }))
+      .filter(registro => (
+        registro.estado === 'CERRADO'
+        && registro.origenSolicitud === 'recepcion'
+        && Boolean(registro.correoOrigenId)
+      ))
+      .sort((a, b) => String(b.paraConocimientoEn || '').localeCompare(
+        String(a.paraConocimientoEn || '')
+      ));
+
+    if (!registros.length) {
+      const vacio = document.createElement('p');
+      vacio.className = 'pqrs-pending-empty';
+      vacio.textContent = 'Aún no hay correos archivados para conocimiento.';
+      lista.append(vacio);
+      return;
+    }
+
+    let cantidadVisible = 2;
+    const renderizarArchivadas = () => {
+      lista.replaceChildren();
+      registros.slice(0, cantidadVisible).forEach(registro => {
+        const entrada = document.createElement('article');
+        entrada.className = 'pqrs-pending-archive-entry';
+        const titulo = document.createElement('strong');
+        titulo.className = 'pqrs-pending-number';
+        titulo.textContent = registro.radicado || 'Sin radicado';
+        const detalle = document.createElement('span');
+        detalle.className = 'pqrs-pending-details';
+        const fechaArchivado = Date.parse(registro.paraConocimientoEn || '');
+        const fechaArchivadoTexto = Number.isNaN(fechaArchivado)
+          ? ''
+          : new Intl.DateTimeFormat('es-CO', {
+              dateStyle: 'short',
+              timeStyle: 'short',
+              timeZone: 'America/Bogota'
+            }).format(fechaArchivado);
+        detalle.textContent = [
+          registro.remitente || 'Remitente sin dato',
+          registro.asunto || 'Correo sin asunto',
+          registro.paraConocimientoPor
+            ? `Archivado por ${registro.paraConocimientoPor}`
+            : '',
+          fechaArchivadoTexto ? `Fecha: ${fechaArchivadoTexto}` : ''
+        ].filter(Boolean).join(' · ');
+        entrada.append(titulo, detalle);
+
+        (Array.isArray(registro.pdfAdjuntosCorreo) ? registro.pdfAdjuntosCorreo : [])
+          .forEach(adjunto => {
+            const url = obtenerUrlHttpsSegura(adjunto?.url);
+            if (!url) return;
+            const enlace = document.createElement('a');
+            enlace.href = url;
+            enlace.target = '_blank';
+            enlace.rel = 'noopener noreferrer';
+            enlace.textContent = adjunto.nombre || 'Abrir PDF';
+            entrada.append(enlace);
+          });
+        lista.append(entrada);
+      });
+
+      if (cantidadVisible < registros.length) {
+        const verMas = document.createElement('button');
+        verMas.type = 'button';
+        verMas.className = 'pqrs-pending-show-more';
+        verMas.textContent = 'Ver más archivados';
+        verMas.addEventListener('click', () => {
+          cantidadVisible += 2;
+          renderizarArchivadas();
+        });
+        lista.append(verMas);
+      }
+    };
+    renderizarArchivadas();
+  } catch (error) {
+    console.error('No fue posible cargar el archivo de correos para conocimiento:', error);
+    const mensaje = document.createElement('p');
+    mensaje.className = 'pqrs-pending-empty';
+    mensaje.setAttribute('role', 'alert');
+    mensaje.textContent = `No fue posible cargar los correos archivados: ${error.message}`;
+    lista.replaceChildren(mensaje);
   }
 }
 
@@ -2142,6 +2346,10 @@ export function prepararVistaPQRSF(esVistaCiudadano = false) {
   const pendientes = document.getElementById('pqrsPendientesGestion');
   const puedeConsultarPendientes = !esVistaCiudadano && puedeConsultarPQRSFPendientes();
   if (pendientes) pendientes.hidden = !puedeConsultarPendientes;
+  const archivoConocimiento = document.getElementById('pqrsConocimientoArchivadas');
+  const puedeConsultarArchivoConocimiento = puedeConsultarPendientes
+    && obtenerCanalPendientesSesion() === 'Virtual';
+  if (archivoConocimiento) archivoConocimiento.hidden = !puedeConsultarArchivoConocimiento;
   actualizarContadorBibliotecaPdfGestion();
   actualizarEstadoBotonGestion(false);
   const formularioRecepcion = document.getElementById('contenedorFormularioRecepcion');
@@ -2152,7 +2360,10 @@ export function prepararVistaPQRSF(esVistaCiudadano = false) {
     actualizarEstadoBotonRecepcion(false);
   }
   establecerFormularioVisible(false);
-  if (puedeConsultarPendientes) void cargarPQRSFPendientes();
+  if (puedeConsultarPendientes) {
+    void cargarPQRSFPendientes();
+    if (puedeConsultarArchivoConocimiento) void cargarPQRSConocimientoArchivadas();
+  }
 }
 
 export function establecerFormularioVisible(visible) {
@@ -2315,6 +2526,7 @@ export function inicializarFormulario() {
   const inputFechaRadicacion = document.getElementById('fechaRadicacion');
   const inputFechaEntregaManual = document.getElementById('fechaEntregaManual');
   const form = document.getElementById('pqrsForm');
+  const botonArchivarParaConocimiento = document.getElementById('btnArchivarParaConocimiento');
   const formularioRecepcion = document.getElementById('formRecepcionPQRSF');
 
   configurarSelectoresFechaModernos();
@@ -2388,6 +2600,14 @@ export function inicializarFormulario() {
     'etiquetaContactoNotificacionCiudadano'
   );
   form?.addEventListener('submit', guardarRadicado);
+  botonArchivarParaConocimiento?.addEventListener('click', () => {
+    if (datosPendienteGestion) {
+      void archivarCorreoParaConocimiento(
+        datosPendienteGestion,
+        botonArchivarParaConocimiento
+      );
+    }
+  });
   formularioRecepcion?.addEventListener('submit', procesarFormularioRecepcionPQRSF);
   document.getElementById('formConsultaEstadoCiudadano')?.addEventListener('submit', consultarEstadoCiudadano);
   document.getElementById('radicadoConsultaCiudadano')?.addEventListener('input', event => {
