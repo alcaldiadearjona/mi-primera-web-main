@@ -781,17 +781,36 @@ async function seleccionarPQRSFPendiente(id, registro, botonSeleccion) {
     if (formularioRecepcion) formularioRecepcion.style.display = 'none';
     actualizarEstadoBotonRecepcion(false);
     const grupoSolicitudOriginal = document.getElementById('grupoSolicitudOriginalCiudadano');
-    const enlaceSolicitudOriginal = document.getElementById('enlaceSolicitudOriginalCiudadano');
-    const esSolicitudConDocumentoAdjunto = ['ciudadano', 'recepcion'].includes(registro.origenSolicitud);
-    const urlSolicitudOriginal = obtenerUrlHttpsSegura(
-      registro.pdfCiudadanoUrl || (esSolicitudConDocumentoAdjunto ? registro.pdfUrl : '')
-    );
-    if (grupoSolicitudOriginal && enlaceSolicitudOriginal && urlSolicitudOriginal) {
-      enlaceSolicitudOriginal.href = urlSolicitudOriginal;
-      enlaceSolicitudOriginal.textContent = registro.pdfCiudadanoNombre
-        || (registro.origenSolicitud === 'recepcion'
-          ? 'Abrir documento adjunto en Recepción'
-          : 'Abrir solicitud original del ciudadano');
+    const listaAdjuntos = document.getElementById('listaAdjuntosSolicitudOriginal');
+    const adjuntosCorreo = Array.isArray(registro.pdfAdjuntosCorreo)
+      ? registro.pdfAdjuntosCorreo
+      : [];
+    const adjuntosSolicitud = adjuntosCorreo.length
+      ? adjuntosCorreo
+      : (() => {
+          const esRecepcion = ['ciudadano', 'recepcion'].includes(registro.origenSolicitud);
+          const url = registro.pdfCiudadanoUrl || (esRecepcion ? registro.pdfUrl : '');
+          return url ? [{
+            nombre: registro.pdfCiudadanoNombre || (
+              registro.origenSolicitud === 'recepcion'
+                ? 'Abrir documento adjunto en Recepción'
+                : 'Abrir solicitud original del ciudadano'
+            ),
+            url
+          }] : [];
+        })();
+    listaAdjuntos?.replaceChildren();
+    adjuntosSolicitud.forEach(adjunto => {
+      const url = obtenerUrlHttpsSegura(adjunto.url);
+      if (!url || !listaAdjuntos) return;
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.target = '_blank';
+      enlace.rel = 'noopener noreferrer';
+      enlace.textContent = adjunto.nombre || 'Abrir PDF adjunto';
+      listaAdjuntos.append(enlace);
+    });
+    if (grupoSolicitudOriginal && listaAdjuntos?.childElementCount) {
       grupoSolicitudOriginal.hidden = false;
       grupoSolicitudOriginal.style.display = '';
     }
@@ -1268,6 +1287,24 @@ async function cargarPQRSFPendientes() {
           boton.addEventListener('click', () => seleccionarPQRSFPendiente(registro.id, registro, boton));
         }
         entrada.append(boton);
+        const adjuntosPdf = Array.isArray(registro.pdfAdjuntosCorreo)
+          ? registro.pdfAdjuntosCorreo
+          : [];
+        if (adjuntosPdf.length && !boton.disabled) {
+          const enlacesAdjuntos = document.createElement('div');
+          enlacesAdjuntos.className = 'pqrs-pending-files';
+          adjuntosPdf.forEach(adjunto => {
+            const url = obtenerUrlHttpsSegura(adjunto.url);
+            if (!url) return;
+            const enlace = document.createElement('a');
+            enlace.href = url;
+            enlace.target = '_blank';
+            enlace.rel = 'noopener noreferrer';
+            enlace.textContent = adjunto.nombre || 'Abrir PDF adjunto';
+            enlacesAdjuntos.append(enlace);
+          });
+          if (enlacesAdjuntos.childElementCount) entrada.append(enlacesAdjuntos);
+        }
         lista.append(entrada);
       });
 
@@ -1832,6 +1869,9 @@ async function guardarRadicado(e) {
         pdfCiudadanoNombre: archivoPdf?.name || '',
         aceptaTratamientoDatos: true
       } : {}),
+      ...(esGestionPendiente && Array.isArray(datosPendienteGestion?.pdfAdjuntosCorreo) ? {
+        pdfAdjuntosCorreo: datosPendienteGestion.pdfAdjuntosCorreo
+      } : {}),
       ...(esGestionPendiente ? {
         horaRadicacion: datosPendienteGestion?.horaRadicacion || '',
         fechaRecepcion: datosPendienteGestion?.fechaRecepcion || '',
@@ -2097,11 +2137,7 @@ export function prepararVistaPQRSF(esVistaCiudadano = false) {
     'etiquetaContactoNotificacionCiudadano'
   );
   actualizarResumenDependenciasPqrs();
-  const enlaceSolicitudOriginal = document.getElementById('enlaceSolicitudOriginalCiudadano');
-  if (enlaceSolicitudOriginal) {
-    enlaceSolicitudOriginal.removeAttribute('href');
-    enlaceSolicitudOriginal.textContent = '';
-  }
+  document.getElementById('listaAdjuntosSolicitudOriginal')?.replaceChildren();
   establecerModoFormularioPQRSF(esVistaCiudadano ? 'directo' : 'gestion');
   const pendientes = document.getElementById('pqrsPendientesGestion');
   const puedeConsultarPendientes = !esVistaCiudadano && puedeConsultarPQRSFPendientes();

@@ -16,6 +16,19 @@ Al cargar una respuesta se pueden seleccionar hasta 10 PDF, de máximo 30 MB cad
 
 El escudo del correo usa `assets/images/escudo-alcaldia-sin-fondo.png`, optimizado con fondo transparente. Para que aparezca, publica ese archivo en Vercel junto con la aplicación.
 
+## Radicación automática del buzón Contáctenos
+
+El Apps Script también puede revisar cada cinco minutos el buzón de Contáctenos. Por cada correo nuevo recibido en la bandeja de entrada crea una PQRS pendiente de gestión en Ventanilla Única, consume la misma secuencia anual de radicados de entrada (`R-AAAA-NNNNN`) y envía al remitente un acuse HTML con el escudo y el número asignado. El asunto y el cuerpo de texto del correo quedan en el registro. Los adjuntos PDF válidos se guardan en la carpeta de Drive de la aplicación y sus enlaces aparecen tanto en la tarjeta de **Pendientes por gestionar** como en el detalle del radicado. Si el correo no trae ningún PDF válido, el sistema crea un PDF con el remitente, asunto, fecha y cuerpo del mensaje y lo asocia al radicado. Los otros tipos de adjuntos no se copian a Drive. Los mensajes automáticos y los enviados por el mismo buzón se omiten. Solo se empiezan a procesar mensajes recibidos después de instalar el activador.
+
+Para habilitarlo:
+
+1. Abre el proyecto de Apps Script usando la cuenta que controla el buzón de Contáctenos y publica la versión actual de `Code.gs` y `appsscript.json`.
+2. En la configuración del proyecto de Apps Script, confirma que el proyecto de Google Cloud asociado tenga habilitada **Cloud Firestore API**. Concede a la cuenta que ejecuta el activador permiso para leer y escribir los documentos de Firestore del proyecto `pqrsalcaldiaarjona`.
+3. En **Configuración del proyecto > Propiedades del script**, crea `CONTACTENOS_EMAIL` con la dirección exacta del buzón o alias que recibe las comunicaciones.
+4. Ejecuta una vez `instalarTriggerCorreosContactenos` desde el editor de Apps Script y autoriza Gmail, Firestore y los activadores. El activador se ejecutará como la cuenta que lo instaló; esa cuenta debe poder enviar correo desde el remitente institucional configurado en Gmail.
+
+La instalación establece el inicio del procesamiento en ese momento; no importa correos antiguos que ya estuvieran en la bandeja de entrada. La creación del radicado y el consecutivo se confirman juntos en una transacción de Firestore; si falla el envío del acuse, el siguiente ciclo intenta enviar el acuse pendiente sin asignar otro consecutivo.
+
 ## Publicar reglas de Firestore
 
 Desde la raíz del proyecto:

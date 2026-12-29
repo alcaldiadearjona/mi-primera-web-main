@@ -286,8 +286,8 @@ export const inicioMarkup = String.raw`<div id="pantallaInicio">
               </label>
             </div>
             <div id="grupoSolicitudOriginalCiudadano" class="form-group full-width" hidden>
-              <span>Documento adjunto a la solicitud</span>
-              <a id="enlaceSolicitudOriginalCiudadano" href="" target="_blank" rel="noopener noreferrer"></a>
+              <span>Documentos PDF adjuntos a la solicitud</span>
+              <div id="listaAdjuntosSolicitudOriginal" class="pqrs-original-attachments"></div>
             </div>
                 </div>
 

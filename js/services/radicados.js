@@ -147,6 +147,14 @@ function mapearRadicado(documento) {
     fechaCambioEstado: item.fechaCambioEstado || '',
     pdfUrl: item.pdfUrl || '',
     pdfNombre: item.pdfNombre || '',
+    pdfAdjuntosCorreo: Array.isArray(item.pdfAdjuntosCorreo)
+      ? item.pdfAdjuntosCorreo
+        .filter(adjunto => adjunto && typeof adjunto.url === 'string')
+        .map(adjunto => ({
+          nombre: String(adjunto.nombre || 'Adjunto PDF'),
+          url: adjunto.url
+        }))
+      : [],
     pdfCiudadanoUrl: item.pdfCiudadanoUrl || '',
     pdfCiudadanoNombre: item.pdfCiudadanoNombre || '',
     aceptaTratamientoDatos: item.aceptaTratamientoDatos === true,

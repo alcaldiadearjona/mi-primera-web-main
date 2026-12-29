@@ -1,6 +1,594 @@
 var EMAIL_NOTIFICATIONS_VERSION = "email-notifications-17";
 var PQRS_APP_URL = "https://alcaldia-municipal-de-arjona.vercel.app/";
 var ESCUDO_URL = "https://alcaldia-municipal-de-arjona.vercel.app/assets/images/escudo-alcaldia-sin-fondo.png";
+var CONTACTENOS_FIRESTORE_PROJECT = "pqrsalcaldiaarjona";
+var CONTACTENOS_LAST_CHECK_PROPERTY = "CONTACTENOS_LAST_CHECK_MS";
+var CONTACTENOS_INITIAL_SEQUENCE_2026 = 4380;
+var CONTACTENOS_MAX_BODY_LENGTH = 20000;
+var CONTACTENOS_DRIVE_FOLDER_ID = "1yRe1EEuSPXrv-ssv_qmpuY6oKmSxsRDw";
+
+function instalarTriggerCorreosContactenos() {
+  var propiedades = PropertiesService.getScriptProperties();
+  var correoBuzon = String(propiedades.getProperty("CONTACTENOS_EMAIL") || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoBuzon)) {
+    throw new Error("Configura la propiedad de script CONTACTENOS_EMAIL con el correo del buzón.");
+  }
+
+  ScriptApp.getProjectTriggers().forEach(function(trigger) {
+    if (trigger.getHandlerFunction() === "procesarCorreosContactenos") {
+      ScriptApp.deleteTrigger(trigger);
+    }
+  });
+  propiedades.setProperty(CONTACTENOS_LAST_CHECK_PROPERTY, String(Date.now()));
+  ScriptApp.newTrigger("procesarCorreosContactenos").timeBased().everyMinutes(5).create();
+}
+
+function procesarCorreosContactenos() {
+  var bloqueo = LockService.getScriptLock();
+  bloqueo.waitLock(10000);
+  try {
+    var propiedades = PropertiesService.getScriptProperties();
+    var correoBuzon = String(propiedades.getProperty("CONTACTENOS_EMAIL") || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoBuzon)) {
+      throw new Error("Configura la propiedad de script CONTACTENOS_EMAIL con el correo del buzón.");
+    }
+
+    var ultimaRevision = Number(propiedades.getProperty(CONTACTENOS_LAST_CHECK_PROPERTY));
+    if (!Number.isFinite(ultimaRevision) || ultimaRevision <= 0) {
+      propiedades.setProperty(CONTACTENOS_LAST_CHECK_PROPERTY, String(Date.now()));
+      return;
+    }
+
+    var inicioEjecucion = Date.now();
+    var desde = Utilities.formatDate(
+      new Date(ultimaRevision - 24 * 60 * 60 * 1000),
+      "GMT",
+      "yyyy/MM/dd"
+    );
+    var consulta = "in:inbox to:" + correoBuzon + " after:" + desde;
+    var inicioPagina = 0;
+    var tamanoPagina = 100;
+    var hilos;
+    do {
+      hilos = GmailApp.search(consulta, inicioPagina, tamanoPagina);
+      hilos.forEach(function(hilo) {
+        hilo.getMessages().forEach(function(mensaje) {
+          var fechaMensaje = mensaje.getDate().getTime();
+          if (fechaMensaje < ultimaRevision || fechaMensaje > inicioEjecucion) return;
+          if (esCorreoAutomaticoContactenos(mensaje, correoBuzon)) return;
+          registrarYResponderCorreoContactenos(mensaje);
+        });
+      });
+      inicioPagina += hilos.length;
+    } while (hilos.length === tamanoPagina);
+
+    propiedades.setProperty(CONTACTENOS_LAST_CHECK_PROPERTY, String(inicioEjecucion));
+  } finally {
+    bloqueo.releaseLock();
+  }
+}
+
+function esCorreoAutomaticoContactenos(mensaje, correoBuzon) {
+  var remitente = extraerCorreoContactenos(mensaje.getFrom());
+  var remitenteAutomatico = /(?:^|[._+-])(?:no[-_.]?reply|noreply|mailer[-_.]?daemon)(?:@|[._+-])/i
+    .test(remitente);
+  var enviadoAutomaticamente = String(mensaje.getHeader("Auto-Submitted") || "")
+    .toLowerCase() !== ""
+    && String(mensaje.getHeader("Auto-Submitted") || "").toLowerCase() !== "no";
+  return !remitente
+    || remitente.toLowerCase() === correoBuzon.toLowerCase()
+    || remitenteAutomatico
+    || enviadoAutomaticamente;
+}
+
+function extraerCorreoContactenos(campoFrom) {
+  var texto = String(campoFrom || "").trim();
+  var coincidencia = texto.match(/<\s*([^<>]+@[^<>]+)\s*>/);
+  var correo = coincidencia ? coincidencia[1] : texto;
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(correo) ? correo : "";
+}
+
+function registrarYResponderCorreoContactenos(mensaje) {
+  var email = extraerCorreoContactenos(mensaje.getFrom());
+  if (!email) throw new Error("El mensaje del buzón Contáctenos no tiene un remitente válido.");
+  var idMensaje = String(mensaje.getId() || "");
+  if (!idMensaje) throw new Error("Gmail no devolvió el identificador del mensaje recibido.");
+
+  var digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    idMensaje,
+    Utilities.Charset.UTF_8
+  );
+  var idSeguimiento = Utilities.base64EncodeWebSafe(digest).replace(/=+$/g, "");
+  var rutaSeguimiento = "correoContactenos/" + idSeguimiento;
+  var documentoSeguimiento = leerDocumentoFirestoreContactenos(rutaSeguimiento);
+  var registroSeguimiento;
+  if (documentoSeguimiento) {
+    registroSeguimiento = decodificarCamposFirestoreContactenos(
+      documentoSeguimiento.fields || {}
+    );
+  } else {
+    registroSeguimiento = crearRadicadoCorreoContactenos(mensaje, email, idMensaje, rutaSeguimiento);
+  }
+
+  var adjuntosPdf = guardarAdjuntosPdfContactenos(mensaje, idSeguimiento);
+  if (adjuntosPdf.length) {
+    registroSeguimiento.pdfAdjuntosCorreo = adjuntosPdf;
+    actualizarCamposFirestoreContactenos("radicados/" + registroSeguimiento.radicado, {
+      pdfAdjuntosCorreo: adjuntosPdf,
+      pdfUrl: adjuntosPdf[0].url,
+      pdfNombre: adjuntosPdf[0].nombre
+    });
+    actualizarDocumentoFirestoreContactenos(rutaSeguimiento, registroSeguimiento);
+  }
+
+  if (registroSeguimiento.correoEnviado === true) return;
+  MailApp.sendEmail({
+    to: email,
+    subject: "Acuse de recibo - " + registroSeguimiento.radicado,
+    body: "Su comunicación fue recibida por la Alcaldía Municipal de Arjona y quedó registrada con el radicado "
+      + registroSeguimiento.radicado + ".",
+    htmlBody: crearHtmlAcuseContactenos(registroSeguimiento)
+  });
+  registroSeguimiento.correoEnviado = true;
+  registroSeguimiento.correoEnviadoEn = new Date().toISOString();
+  actualizarDocumentoFirestoreContactenos(rutaSeguimiento, registroSeguimiento);
+}
+
+function guardarAdjuntosPdfContactenos(mensaje, idSeguimiento) {
+  var adjuntos = mensaje.getAttachments({ includeInlineImages: false });
+  var carpeta = DriveApp.getFolderById(CONTACTENOS_DRIVE_FOLDER_ID);
+  var adjuntosPdf = [];
+  adjuntos.forEach(function(adjunto, indice) {
+    var nombreOriginal = String(adjunto.getName() || "");
+    if (!/\.pdf$/i.test(nombreOriginal)) return;
+    var bytes = adjunto.getBytes();
+    if (
+      bytes.length < 5
+      || bytes[0] !== 37
+      || bytes[1] !== 80
+      || bytes[2] !== 68
+      || bytes[3] !== 70
+      || bytes[4] !== 45
+    ) return;
+
+    var nombreSeguro = nombreOriginal
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+      .slice(-150);
+    adjuntosPdf.push({
+      blob: adjunto.copyBlob(),
+      nombreOriginal: nombreOriginal,
+      nombreDrive: "Correo_" + idSeguimiento + "_" + indice + "_" + nombreSeguro,
+      marca: "PQRS_CONTACTENOS:" + idSeguimiento + ":" + indice
+    });
+  });
+
+  if (!adjuntosPdf.length) {
+    var nombrePdfCorreo = "Correo_" + idSeguimiento + "_mensaje.pdf";
+    var archivoExistente = buscarPdfCorreoContactenos(carpeta, nombrePdfCorreo);
+    var archivoCorreo = archivoExistente || guardarBlobPdfContactenos(
+      carpeta,
+      crearPdfMensajeContactenos(mensaje, idSeguimiento, nombrePdfCorreo),
+      nombrePdfCorreo,
+      "PQRS_CONTACTENOS:" + idSeguimiento + ":mensaje"
+    );
+    return [{ nombre: "Correo recibido.pdf", url: archivoCorreo.getUrl() }];
+  }
+
+  return adjuntosPdf.map(function(adjunto) {
+    var archivo = buscarPdfCorreoContactenos(carpeta, adjunto.nombreDrive)
+      || guardarBlobPdfContactenos(
+        carpeta,
+        adjunto.blob,
+        adjunto.nombreDrive,
+        adjunto.marca
+      );
+    return {
+      nombre: adjunto.nombreOriginal,
+      url: archivo.getUrl()
+    };
+  });
+}
+
+function buscarPdfCorreoContactenos(carpeta, nombre) {
+  var iterador = carpeta.getFilesByName(nombre);
+  while (iterador.hasNext()) {
+    var archivo = iterador.next();
+    if (archivo.getMimeType() === "application/pdf") return archivo;
+  }
+  return null;
+}
+
+function guardarBlobPdfContactenos(carpeta, blob, nombre, marca) {
+  blob.setContentType("application/pdf");
+  blob.setName(nombre);
+  var archivo = carpeta.createFile(blob);
+  archivo.setDescription(marca);
+  try {
+    archivo.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (errorPermiso) {
+    Logger.log("No se pudo habilitar el enlace del PDF " + nombre + ": " + errorPermiso.toString());
+  }
+  return archivo;
+}
+
+function crearPdfMensajeContactenos(mensaje, idSeguimiento, nombrePdf) {
+  var carpetaId = CONTACTENOS_DRIVE_FOLDER_ID;
+  var nombreDocumento = "Correo_" + idSeguimiento + "_temporal";
+  var remitente = escaparHtmlContactenos(mensaje.getFrom());
+  var asunto = escaparHtmlContactenos(mensaje.getSubject() || "(Sin asunto)");
+  var fecha = escaparHtmlContactenos(
+    Utilities.formatDate(mensaje.getDate(), "America/Bogota", "yyyy-MM-dd HH:mm")
+  );
+  var cuerpo = obtenerCuerpoTextoContactenos(mensaje)
+    .slice(0, CONTACTENOS_MAX_BODY_LENGTH)
+    .replace(/\u0000/g, "");
+  var cuerpoHtml = escaparHtmlContactenos(cuerpo).replace(/\r?\n/g, "<br>");
+  var html = '<!doctype html><html><head><meta charset="UTF-8"><style>'
+    + 'body{font-family:Arial,sans-serif;color:#243447;font-size:12pt;line-height:1.5}'
+    + 'h1{color:#166534;font-size:18pt}table{border-collapse:collapse;width:100%}'
+    + 'td{border:1px solid #cbd5e1;padding:8px}td:first-child{background:#f1f5f9;font-weight:bold;width:24%}'
+    + '.cuerpo{margin-top:20px;overflow-wrap:anywhere}'
+    + '</style></head><body><h1>Comunicación recibida por correo</h1>'
+    + '<table><tr><td>Remitente</td><td>' + remitente + '</td></tr>'
+    + '<tr><td>Asunto</td><td>' + asunto + '</td></tr>'
+    + '<tr><td>Fecha de recepción</td><td>' + fecha + '</td></tr>'
+    + '</table><div class="cuerpo">' + cuerpoHtml + '</div></body></html>';
+  var documentoTemporal = null;
+  try {
+    var htmlBlob = Utilities.newBlob(html, "text/html", nombreDocumento + ".html");
+    documentoTemporal = Drive.Files.create({
+      name: nombreDocumento,
+      mimeType: "application/vnd.google-apps.document",
+      parents: [carpetaId]
+    }, htmlBlob, { fields: "id" });
+    var respuestaPdf = UrlFetchApp.fetch(
+      "https://www.googleapis.com/drive/v3/files/"
+        + encodeURIComponent(documentoTemporal.id)
+        + "/export?mimeType=application%2Fpdf&alt=media",
+      {
+        method: "get",
+        headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+        muteHttpExceptions: true
+      }
+    );
+    if (respuestaPdf.getResponseCode() !== 200) {
+      throw new Error(
+        "Google Drive no pudo convertir el correo a PDF ("
+          + respuestaPdf.getResponseCode() + "): "
+          + respuestaPdf.getContentText().slice(0, 300)
+      );
+    }
+    var pdfBlob = respuestaPdf.getBlob();
+    pdfBlob.setContentType("application/pdf");
+    pdfBlob.setName(nombrePdf);
+    return pdfBlob;
+  } finally {
+    if (documentoTemporal && documentoTemporal.id) {
+      try {
+        DriveApp.getFileById(documentoTemporal.id).setTrashed(true);
+      } catch (errorLimpieza) {
+        Logger.log("No se pudo eliminar el documento temporal del correo: " + errorLimpieza.toString());
+      }
+    }
+  }
+}
+
+function obtenerCuerpoTextoContactenos(mensaje) {
+  var cuerpoTexto = String(mensaje.getPlainBody() || "").trim();
+  if (cuerpoTexto) return cuerpoTexto;
+  return String(mensaje.getBody() || "")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6])\s*>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, "\"")
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/[ \t]+\n/g, "\n")
+    .trim();
+}
+
+function crearRadicadoCorreoContactenos(mensaje, email, idMensaje, rutaSeguimiento) {
+  var ahora = mensaje.getDate();
+  var anio = Number(Utilities.formatDate(ahora, "America/Bogota", "yyyy"));
+  var secuenciaRuta = "radicadosEntradaSecuencias/" + anio;
+  var idRadicado;
+  var datosSeguimiento;
+  var datosRadicado;
+
+  for (var intento = 0; intento < 3; intento++) {
+    var seguimientoExistente = leerDocumentoFirestoreContactenos(rutaSeguimiento);
+    if (seguimientoExistente) {
+      return decodificarCamposFirestoreContactenos(seguimientoExistente.fields || {});
+    }
+    var inicio = iniciarTransaccionFirestoreContactenos();
+    try {
+      var secuencia = leerDocumentoFirestoreContactenos(secuenciaRuta, inicio.transaction);
+      var datosSecuencia = secuencia ? decodificarCamposFirestoreContactenos(secuencia.fields || {}) : {};
+      var ultimo = Number(datosSecuencia.ultimo || 0);
+      if (anio === 2026) ultimo = Math.max(ultimo, CONTACTENOS_INITIAL_SEQUENCE_2026);
+      if (!Number.isSafeInteger(ultimo) || ultimo < 0 || ultimo >= 99999) {
+        throw new Error("La secuencia de radicados de entrada para " + anio + " no es válida o se agotó.");
+      }
+
+      var numero = ultimo + 1;
+      idRadicado = "R-" + anio + "-" + String(numero).padStart(5, "0");
+      var rutaRadicado = "radicados/" + idRadicado;
+      if (leerDocumentoFirestoreContactenos(rutaRadicado, inicio.transaction)) {
+        throw new Error("El radicado " + idRadicado + " ya existe, pero la secuencia no lo refleja.");
+      }
+
+      var cuerpo = String(mensaje.getPlainBody() || mensaje.getBody() || "")
+        .replace(/\u0000/g, "")
+        .slice(0, CONTACTENOS_MAX_BODY_LENGTH);
+      var remitente = obtenerNombreRemitenteContactenos(mensaje.getFrom(), email);
+      var fechaRadicacion = Utilities.formatDate(ahora, "America/Bogota", "yyyy-MM-dd");
+      var fechaHora = Utilities.formatDate(ahora, "America/Bogota", "HH:mm");
+      datosRadicado = {
+        radicado: idRadicado,
+        origenSolicitud: "recepcion",
+        estado: "PENDIENTE_GESTION",
+        tipoCanal: "Correo electrónico",
+        fechaRadicacion: fechaRadicacion,
+        fechaHoraRadicacion: ahora.toISOString(),
+        horaRadicacion: fechaHora,
+        fechaRecepcion: ahora.toISOString(),
+        fechaEntregaManual: "",
+        diasHabiles: "",
+        fechaVencimiento: "",
+        remitente: remitente,
+        asunto: String(mensaje.getSubject() || "(Sin asunto)").slice(0, 500),
+        folios: 0,
+        anexos: mensaje.getAttachments().length,
+        observaciones: cuerpo,
+        notificacionRespuestaTipo: "Correo",
+        notificacionRespuestaContacto: email,
+        pdfUrl: "",
+        dependenciaResponsable: "",
+        dependencia: "Ventanilla Única",
+        numeroSecuencia: numero,
+        anio: anio,
+        correoOrigenId: idMensaje
+      };
+      datosSeguimiento = {
+        correoOrigenId: idMensaje,
+        remitenteCorreo: email,
+        radicado: idRadicado,
+        correoEnviado: false,
+        correoEnviadoEn: "",
+        fechaCreacion: new Date().toISOString(),
+        remitente: remitente,
+        asunto: String(mensaje.getSubject() || "(Sin asunto)").slice(0, 500),
+        fechaRadicacion: fechaRadicacion,
+        dependencia: "Ventanilla Única"
+      };
+
+      var escrituras = [
+        {
+          update: {
+            name: nombreDocumentoFirestoreContactenos(secuenciaRuta),
+            fields: codificarCamposFirestoreContactenos({
+              anio: anio,
+              ultimo: numero,
+              ultimoRadicado: idRadicado
+            })
+          }
+        },
+        {
+          update: {
+            name: nombreDocumentoFirestoreContactenos(rutaRadicado),
+            fields: codificarCamposFirestoreContactenos(datosRadicado)
+          },
+          currentDocument: { exists: false }
+        },
+        {
+          update: {
+            name: nombreDocumentoFirestoreContactenos(rutaSeguimiento),
+            fields: codificarCamposFirestoreContactenos(datosSeguimiento)
+          },
+          currentDocument: { exists: false }
+        }
+      ];
+      if (secuencia && secuencia.updateTime) {
+        escrituras[0].currentDocument = { updateTime: secuencia.updateTime };
+      } else {
+        escrituras[0].currentDocument = { exists: false };
+      }
+      enviarSolicitudFirestoreContactenos(
+        "post",
+        ":commit",
+        { transaction: inicio.transaction, writes: escrituras }
+      );
+      return {
+        correoOrigenId: idMensaje,
+        radicado: idRadicado,
+        remitente: remitente,
+        remitenteCorreo: email,
+        asunto: datosRadicado.asunto,
+        fechaRadicacion: fechaRadicacion,
+        dependencia: datosRadicado.dependencia,
+        correoEnviado: false,
+        correoEnviadoEn: "",
+        fechaCreacion: datosSeguimiento.fechaCreacion
+      };
+    } catch (error) {
+      if (error.code === 409 || /ABORTED/i.test(error.message || "")) {
+        if (intento < 2) continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error("No fue posible asignar un radicado al correo recibido.");
+}
+
+function iniciarTransaccionFirestoreContactenos() {
+  var respuesta = enviarSolicitudFirestoreContactenos(
+    "post",
+    ":beginTransaction",
+    { options: { readWrite: {} } }
+  );
+  if (!respuesta.transaction) throw new Error("Firestore no inició la transacción para el radicado.");
+  return respuesta;
+}
+
+function leerDocumentoFirestoreContactenos(ruta, transaction) {
+  var sufijo = transaction ? "?transaction=" + encodeURIComponent(transaction) : "";
+  var respuesta = enviarSolicitudFirestoreContactenos(
+    "get",
+    "/" + ruta + sufijo,
+    null,
+    true
+  );
+  return respuesta;
+}
+
+function actualizarDocumentoFirestoreContactenos(ruta, datos) {
+  return enviarSolicitudFirestoreContactenos("patch", "/" + ruta, {
+    fields: codificarCamposFirestoreContactenos(datos)
+  });
+}
+
+function actualizarCamposFirestoreContactenos(ruta, datos) {
+  var campos = Object.keys(datos);
+  var sufijo = "?updateMask.fieldPaths="
+    + campos.map(encodeURIComponent).join("&updateMask.fieldPaths=");
+  return enviarSolicitudFirestoreContactenos("patch", "/" + ruta + sufijo, {
+    fields: codificarCamposFirestoreContactenos(datos)
+  });
+}
+
+function enviarSolicitudFirestoreContactenos(metodo, ruta, cuerpo, permitirAusente) {
+  var url = "https://firestore.googleapis.com/v1/projects/"
+    + CONTACTENOS_FIRESTORE_PROJECT + "/databases/(default)/documents" + ruta;
+  var opciones = {
+    method: metodo,
+    headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true
+  };
+  if (cuerpo !== null) {
+    opciones.contentType = "application/json";
+    opciones.payload = JSON.stringify(cuerpo);
+  }
+  var respuesta = UrlFetchApp.fetch(url, opciones);
+  var codigo = respuesta.getResponseCode();
+  if (permitirAusente && codigo === 404) return null;
+  var texto = respuesta.getContentText();
+  if (codigo < 200 || codigo >= 300) {
+    var error = new Error("Firestore rechazó el registro automático (" + codigo + "): " + texto);
+    error.code = codigo;
+    throw error;
+  }
+  return texto ? JSON.parse(texto) : {};
+}
+
+function nombreDocumentoFirestoreContactenos(ruta) {
+  return "projects/" + CONTACTENOS_FIRESTORE_PROJECT
+    + "/databases/(default)/documents/" + ruta;
+}
+
+function codificarCamposFirestoreContactenos(datos) {
+  return Object.keys(datos).reduce(function(campos, clave) {
+    campos[clave] = codificarValorFirestoreContactenos(datos[clave]);
+    return campos;
+  }, {});
+}
+
+function codificarValorFirestoreContactenos(valor) {
+  if (typeof valor === "string") return { stringValue: valor };
+  if (typeof valor === "boolean") return { booleanValue: valor };
+  if (typeof valor === "number" && Number.isSafeInteger(valor)) {
+    return { integerValue: String(valor) };
+  }
+  if (valor === null) return { nullValue: null };
+  if (Array.isArray(valor)) {
+    return {
+      arrayValue: {
+        values: valor.map(codificarValorFirestoreContactenos)
+      }
+    };
+  }
+  if (valor && typeof valor === "object") {
+    return { mapValue: { fields: codificarCamposFirestoreContactenos(valor) } };
+  }
+  throw new Error("El valor contiene un tipo no permitido para Firestore.");
+}
+
+function decodificarCamposFirestoreContactenos(campos) {
+  return Object.keys(campos).reduce(function(datos, clave) {
+    datos[clave] = decodificarValorFirestoreContactenos(campos[clave] || {});
+    return datos;
+  }, {});
+}
+
+function decodificarValorFirestoreContactenos(campo) {
+  if (Object.prototype.hasOwnProperty.call(campo, "stringValue")) return campo.stringValue;
+  if (Object.prototype.hasOwnProperty.call(campo, "integerValue")) return Number(campo.integerValue);
+  if (Object.prototype.hasOwnProperty.call(campo, "booleanValue")) return campo.booleanValue;
+  if (Object.prototype.hasOwnProperty.call(campo, "nullValue")) return null;
+  if (campo.arrayValue) {
+    return (campo.arrayValue.values || []).map(decodificarValorFirestoreContactenos);
+  }
+  if (campo.mapValue) {
+    return decodificarCamposFirestoreContactenos(campo.mapValue.fields || {});
+  }
+  return null;
+}
+
+function obtenerNombreRemitenteContactenos(campoFrom, email) {
+  var texto = String(campoFrom || "").trim();
+  var coincidencia = texto.match(/^(.*?)\s*<\s*[^<>]+\s*>$/);
+  var nombre = coincidencia ? coincidencia[1].replace(/^["']|["']$/g, "").trim() : "";
+  return (nombre || email).slice(0, 200);
+}
+
+function escaparHtmlContactenos(valor) {
+  return String(valor || "No disponible")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function crearHtmlAcuseContactenos(registro) {
+  var filas = [
+    ["Remitente:", registro.remitente],
+    ["Asunto:", registro.asunto],
+    ["Fecha:", registro.fechaRadicacion],
+    ["Radicado:", registro.radicado],
+    ["Dependencia destinataria:", registro.dependencia]
+  ].map(function(fila) {
+    return '<tr><td style="padding:8px 10px;background:#f3f4f6;border:1px solid #d1d5db;color:#243447;font-size:15px;font-weight:bold;">'
+      + escaparHtmlContactenos(fila[0])
+      + '</td><td style="padding:8px 10px;border:1px solid #d1d5db;color:#243447;font-size:15px;">'
+      + escaparHtmlContactenos(fila[1]) + "</td></tr>";
+  }).join("");
+  return '<div style="margin:0;padding:24px 12px;background:#f3f6f4;font-family:Arial,Helvetica,sans-serif;color:#243447;">'
+    + '<div style="max-width:560px;margin:0 auto;border:1px solid #d1d5db;background:#fff;">'
+    + '<div style="padding:16px 18px 8px;"><div style="padding:16px;border:1px solid #86efac;border-radius:8px;background:#f0fdf4;">'
+    + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;"><tr><td style="padding-right:10px;">'
+    + '<div style="color:#166534;font-size:22px;font-weight:800;line-height:1.2;">COMUNICACIÓN RECIBIDA</div>'
+    + '<div style="margin-top:6px;color:#243447;font-size:15px;line-height:1.4;">Su mensaje fue registrado y cuenta con un número de radicado para seguimiento.</div>'
+    + '</td><td style="width:1%;text-align:right;vertical-align:middle;white-space:nowrap;"><img src="'
+    + escaparHtmlContactenos(ESCUDO_URL)
+    + '" alt="Escudo de Arjona" width="72" style="display:block;width:72px;height:auto;border:0;"></td></tr></table></div>'
+    + '<div style="margin-top:14px;font-size:16px;letter-spacing:.5px;color:#166534;font-weight:700;">ALCALDÍA MUNICIPAL DE ARJONA · VENTANILLA ÚNICA</div>'
+    + '<p style="margin:12px 0 8px;color:#243447;font-size:17px;">Cordial saludo,</p>'
+    + '<p style="color:#243447;font-size:15px;line-height:1.5;">Hemos recibido su comunicación. El número asignado es su constancia de recepción; consérvelo para consultar el estado de su solicitud.</p>'
+    + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border:1px solid #d1d5db;border-collapse:collapse;">'
+    + filas + "</table>"
+    + '<div style="margin:18px 0 12px;text-align:center;"><a href="'
+    + escaparHtmlContactenos(PQRS_APP_URL)
+    + '" style="display:inline-block;padding:10px 24px;border-radius:5px;background:#166534;color:#fff;font-size:14px;font-weight:700;text-decoration:none;">Consultar estado</a></div>'
+    + '<p style="margin:14px 0 8px;color:#64748b;font-size:12px;line-height:1.5;">Este acuse confirma la recepción de su correo; la respuesta de fondo será emitida por la dependencia competente.</p></div>'
+    + '<div style="padding:8px 12px;background:#f3f4f6;text-align:center;color:#64748b;font-size:10px;line-height:1.5;">'
+    + 'Este es un mensaje automático, por favor no responder a este correo.<br>Alcaldía de Arjona © '
+    + new Date().getFullYear() + ". Todos los derechos reservados.</div></div></div>";
+}
 
 function doGet() {
   return ContentService.createTextOutput(JSON.stringify({
@@ -98,7 +686,7 @@ function listarOficiosGestion(folderId) {
 function doPost(e) {
   var etapaSolicitud = "recibiendo la solicitud";
   try {
-    var FOLDER_ID = "1yRe1EEuSPXrv-ssv_qmpuY6oKmSxsRDw";
+    var FOLDER_ID = CONTACTENOS_DRIVE_FOLDER_ID;
     etapaSolicitud = "leyendo el contenido de la solicitud";
     var data = JSON.parse(e.postData.contents);
 
