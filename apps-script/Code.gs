@@ -1061,7 +1061,7 @@ function doPost(e) {
         "secretaria de hacienda": "hacienda@arjona-bolivar.gov.co",
         "sisben": "sisben@arjona-bolivar.gov.co",
         "talento humano": "talentohumano@arjona-bolivar.gov.co",
-        "secretaria de transito y transporte": "direcciondetransito@arjona-bolivar.gov.co",
+        "secretaria de transito y transporte": "pqrstransito@arjona-bolivar.gov.co",
         "gestion social": "gestionsocialalcaldiaarjona@gmail.com"
       };
       var dependenciaNormalizada = String(dependencia || "")

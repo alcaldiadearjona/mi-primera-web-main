@@ -12,7 +12,7 @@ const CUENTAS_FUNCIONARIO = {
   hacienda: { dependencia: 'Secretaría de Hacienda', email: 'hacienda@arjona-bolivar.gov.co' },
   sisben: { dependencia: 'Sisben', email: 'sisben@arjona-bolivar.gov.co' },
   talentohumano: { dependencia: 'Talento Humano', email: 'talentohumano@arjona-bolivar.gov.co' },
-  transito: { dependencia: 'Secretaría de Transito y Transporte', email: 'direcciondetransito@arjona-bolivar.gov.co' },
+  transito: { dependencia: 'Secretaría de Transito y Transporte', email: 'pqrstransito@arjona-bolivar.gov.co' },
   danielamartin: { dependencia: 'Secretaría de Transito y Transporte', email: 'daniela.martin@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Daniela Martin' },
   yohanabarreto: { dependencia: 'Secretaría de Transito y Transporte', email: 'yohana.barreto@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Yohana Barreto' },
   snaiderllerena: { dependencia: 'Secretaría de Transito y Transporte', email: 'snaider.llerena@usuarios.pqrsalcaldiaarjona.invalid', funcionarioAsignado: 'Snaider Llerena' },

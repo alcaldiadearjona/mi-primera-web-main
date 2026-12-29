@@ -62,7 +62,7 @@ El nombre de usuario determina la dependencia y el correo de inicio de sesión. 
 | hacienda | Secretaría de Hacienda | hacienda@arjona-bolivar.gov.co |
 | sisben | Sisben | sisben@arjona-bolivar.gov.co |
 | talentohumano | Talento Humano | talentohumano@arjona-bolivar.gov.co |
-| transito | Secretaría de Transito y Transporte | direcciondetransito@arjona-bolivar.gov.co |
+| transito | Secretaría de Transito y Transporte | pqrstransito@arjona-bolivar.gov.co |
 | danielamartin | Secretaría de Transito y Transporte | daniela.martin@usuarios.pqrsalcaldiaarjona.invalid |
 | yohanabarreto | Secretaría de Transito y Transporte | yohana.barreto@usuarios.pqrsalcaldiaarjona.invalid |
 | snaiderllerena | Secretaría de Transito y Transporte | snaider.llerena@usuarios.pqrsalcaldiaarjona.invalid |

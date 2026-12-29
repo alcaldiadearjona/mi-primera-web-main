@@ -125,6 +125,19 @@ test('Las credenciales de acceso usan el correo real de cada dependencia', () =>
   assert.equal(obtenerCredencialPorCorreo('no-es-cuenta@example.com'), null);
 });
 
+test('Tránsito usa pqrstransito como correo de acceso', () => {
+  assert.deepEqual(obtenerCredencialLogin('transito'), {
+    email: 'pqrstransito@arjona-bolivar.gov.co',
+    rol: 'funcionario',
+    dependencia: 'Secretaría de Transito y Transporte'
+  });
+  assert.equal(
+    obtenerCredencialPorCorreo('pqrstransito@arjona-bolivar.gov.co').dependencia,
+    'Secretaría de Transito y Transporte'
+  );
+  assert.equal(obtenerCredencialPorCorreo('direcciondetransito@arjona-bolivar.gov.co'), null);
+});
+
 test('Las cuentas individuales de Tránsito identifican al responsable asignado', () => {
   assert.equal(
     obtenerCredencialLogin('mariacfacetti').funcionarioAsignado,
