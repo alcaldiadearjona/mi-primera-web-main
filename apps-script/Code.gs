@@ -332,7 +332,7 @@ function crearRadicadoCorreoContactenos(mensaje, email, idMensaje, rutaSeguimien
         radicado: idRadicado,
         origenSolicitud: "recepcion",
         estado: "PENDIENTE_GESTION",
-        tipoCanal: "Correo electrónico",
+        tipoCanal: "Virtual",
         fechaRadicacion: fechaRadicacion,
         fechaHoraRadicacion: ahora.toISOString(),
         horaRadicacion: fechaHora,

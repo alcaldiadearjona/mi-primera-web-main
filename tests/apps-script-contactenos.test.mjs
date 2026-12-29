@@ -288,6 +288,7 @@ test('registra el correo con el consecutivo anual y envía el acuse con membrete
   const registro = datosFirestore(entorno.radicados.get('radicados/R-2026-04381').fields);
   assert.equal(registro.origenSolicitud, 'recepcion');
   assert.equal(registro.estado, 'PENDIENTE_GESTION');
+  assert.equal(registro.tipoCanal, 'Virtual');
   assert.equal(registro.numeroSecuencia, 4381);
   assert.equal(registro.notificacionRespuestaContacto, 'ciudadano@example.com');
   assert.equal(registro.observaciones, 'Solicito información sobre <mi trámite>.');
