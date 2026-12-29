@@ -57,6 +57,7 @@ function procesarCorreosContactenos() {
           if (fechaMensaje < ultimaRevision || fechaMensaje > inicioEjecucion) return;
           if (esCorreoAutomaticoContactenos(mensaje, correoBuzon)) return;
           registrarYResponderCorreoContactenos(mensaje);
+          mensaje.markRead();
         });
       });
       inicioPagina += hilos.length;

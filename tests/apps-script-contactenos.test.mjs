@@ -57,6 +57,7 @@ function crearEntorno({
     }]
   ]);
   const correosEnviados = [];
+  let mensajeMarcadoLeido = false;
   const propiedades = new Map([
     ['CONTACTENOS_EMAIL', correoBuzon],
     ['CONTACTENOS_LAST_CHECK_MS', String(fechaRevision)]
@@ -69,7 +70,10 @@ function crearEntorno({
     getPlainBody: () => cuerpoTexto,
     getBody: () => cuerpoHtml,
     getSubject: () => 'Consulta <urgente>',
-    getAttachments: () => adjuntos
+    getAttachments: () => adjuntos,
+    markRead: () => {
+      mensajeMarcadoLeido = true;
+    }
   };
   let falloPendiente = falloPrimerEnvio;
   let siguienteTransaccion = 0;
@@ -263,6 +267,7 @@ function crearEntorno({
     propiedades,
     correoBuzon,
     mensaje,
+    mensajeMarcadoLeido: () => mensajeMarcadoLeido,
     archivosDrive,
     documentosTemporales,
     insercionesDrive,
@@ -324,6 +329,7 @@ test('registra el correo con el consecutivo anual y envía el acuse con membrete
   assert.equal(entorno.correosEnviados[0].subject, 'Acuse de recibo - R-2026-04381');
   assert.match(entorno.correosEnviados[0].htmlBody, /R-2026-04381/);
   assert.match(entorno.correosEnviados[0].htmlBody, /&lt;img src=x&gt;/);
+  assert.equal(entorno.mensajeMarcadoLeido(), true);
   assert.equal(datosFirestore(entorno.radicados.get(
     `correoContactenos/${entorno.contexto.Utilities.base64EncodeWebSafe(
       entorno.contexto.Utilities.computeDigest('SHA-256', 'gmail-message-1', 'UTF-8')
@@ -344,6 +350,7 @@ test('reintenta el acuse fallido sin crear un segundo radicado', () => {
   assert.equal(entorno.radicados.has('radicados/R-2026-04382'), false);
   assert.equal(entorno.correosEnviados.length, 1);
   assert.equal(entorno.archivosDrive.size, 1);
+  assert.equal(entorno.mensajeMarcadoLeido(), true);
 });
 
 test('guarda todos los PDF válidos en Drive y los asocia al radicado pendiente', () => {
@@ -392,4 +399,5 @@ test('omite mensajes generados automáticamente para evitar ciclos de respuesta'
 
   assert.equal(entorno.correosEnviados.length, 0);
   assert.equal(entorno.radicados.has('radicados/R-2026-04381'), false);
+  assert.equal(entorno.mensajeMarcadoLeido(), false);
 });
