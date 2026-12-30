@@ -1,6 +1,7 @@
 import {
   collection,
   onSnapshot,
+  or,
   query,
   where
 } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
@@ -11,13 +12,17 @@ import {
   obtenerDependenciaSesion,
   obtenerPerfilSesion
 } from '../auth/roles.js';
-import { abreviarNombreDependencia } from '../../utils/helpers.js';
+import {
+  abreviarNombreDependencia,
+  estaDentroDeUltimosDias
+} from '../../utils/helpers.js';
 import { abrirDependencia } from './detalle.js';
 import { confirmarAccion } from '../ui/avisos.js';
 
 let cancelarSuscripcionRemisiones = null;
 const notificacionesDescartadas = new Set();
 let claveAlmacenamientoDescartadas = '';
+const DIAS_NOTIFICACIONES_VISIBLES = 3;
 
 function cargarNotificacionesDescartadas() {
   notificacionesDescartadas.clear();
@@ -319,6 +324,7 @@ function compararNotificacionesRecientes(a, b) {
 }
 
 function procesarNotificaciones(snapshot, contenedor) {
+  const ahora = Date.now();
   const registros = snapshot.docs.map(documento => ({
       ...documento.data(),
       id: documento.id
@@ -336,33 +342,29 @@ function procesarNotificaciones(snapshot, contenedor) {
   registros.forEach(registro => {
     const rechazosGuardados = Array.isArray(registro.rechazosCompetencia)
       ? registro.rechazosCompetencia.filter(rechazo => (
-          rechazo && typeof rechazo.dependencia === 'string'
+          rechazo
+          && typeof rechazo.dependencia === 'string'
+          && estaDentroDeUltimosDias(
+            rechazo.fechaHoraRechazo || rechazo.fechaRechazo,
+            DIAS_NOTIFICACIONES_VISIBLES,
+            ahora
+          )
         ))
       : [];
-    const rechazos = rechazosGuardados.length
-      ? rechazosGuardados
-      : (Array.isArray(registro.dependenciasRechazadas)
-        ? registro.dependenciasRechazadas.map(dependencia => ({
-            dependencia,
-            fechaRechazo: ''
-          }))
-        : []);
-    rechazos.forEach((rechazo, indice) => {
+    rechazosGuardados.forEach((rechazo, indice) => {
       const notificationId = `${registro.id}:rechazada:${rechazo.dependencia}:${rechazo.fechaRechazo || indice}`;
       agregarNotificacion({ registro, tipo: 'rechazada', rechazo, notificationId });
     });
 
-    const recepciones = Array.isArray(registro.recepcionesCompetencia)
-      ? registro.recepcionesCompetencia.filter(recepcion => (
-          recepcion && typeof recepcion.dependencia === 'string'
-        ))
-      : [];
-    recepciones.forEach((recepcion, indice) => {
-      const notificationId = `${registro.id}:recibida:${recepcion.dependencia}:${recepcion.fechaRecepcion || indice}`;
-      agregarNotificacion({ registro, tipo: 'recibida', recepcion, notificationId });
-    });
-
-    if (registro.remisionOrigenId && !registro.fechaRecepcionCompetencia) {
+    if (
+      registro.remisionOrigenId
+      && !registro.fechaRecepcionCompetencia
+      && estaDentroDeUltimosDias(
+        registro.fechaRemisionCompetencia,
+        DIAS_NOTIFICACIONES_VISIBLES,
+        ahora
+      )
+    ) {
       agregarNotificacion({
         registro,
         tipo: 'entrante',
@@ -370,7 +372,15 @@ function procesarNotificaciones(snapshot, contenedor) {
       });
     }
 
-    if (registro.origenSolicitud === 'ventanilla' && !registro.remisionOrigenId) {
+    if (
+      registro.origenSolicitud === 'ventanilla'
+      && !registro.remisionOrigenId
+      && estaDentroDeUltimosDias(
+        registro.fechaHoraRadicacion || registro.fechaRadicacion,
+        DIAS_NOTIFICACIONES_VISIBLES,
+        ahora
+      )
+    ) {
       const fechaEvento = registro.fechaHoraRadicacion || registro.fechaRadicacion || '';
       const solicitudId = `${registro.radicado || registro.id}:${fechaEvento}`;
       const notificacion = solicitudesVentanilla.get(solicitudId) || {
@@ -438,6 +448,15 @@ export function suscribirNotificacionesRemisionesFuncionario() {
   mostrarEstadoNotificaciones(contenedor, 'Cargando notificaciones...');
 
   let consultaNotificaciones;
+  const limiteIso = new Date(
+    Date.now() - DIAS_NOTIFICACIONES_VISIBLES * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const limiteDia = limiteIso.slice(0, 10);
+  const actividadReciente = or(
+    where('fechaRadicacion', '>=', limiteDia),
+    where('fechaRemisionCompetencia', '>=', limiteDia),
+    where('notificacionActualizadaEn', '>=', limiteIso)
+  );
   if (funcionario) {
     const dependencia = obtenerDependenciaSesion();
     if (!dependencia) {
@@ -446,10 +465,11 @@ export function suscribirNotificacionesRemisionesFuncionario() {
     }
     consultaNotificaciones = query(
       collection(db, RADICADOS_COLLECTION),
-      where('dependencia', '==', dependencia)
+      where('dependencia', '==', dependencia),
+      actividadReciente
     );
   } else {
-    consultaNotificaciones = query(collection(db, RADICADOS_COLLECTION));
+    consultaNotificaciones = query(collection(db, RADICADOS_COLLECTION), actividadReciente);
   }
 
   cancelarSuscripcionRemisiones = onSnapshot(

@@ -13,6 +13,70 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "radicados",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "dependencia",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "fechaRemisionCompetencia",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "radicados",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "dependencia",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "notificacionActualizadaEn",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "radicados",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "otrosEstados",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "estado",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "origenSolicitud",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "paraConocimientoEn",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "radicados",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "estado",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "tipoCanal",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -5,6 +5,8 @@ var CONTACTENOS_FIRESTORE_PROJECT = "pqrsalcaldiaarjona";
 var CONTACTENOS_LAST_CHECK_PROPERTY = "CONTACTENOS_LAST_CHECK_MS";
 var CONTACTENOS_INITIAL_SEQUENCE_2026 = 4380;
 var CONTACTENOS_MAX_BODY_LENGTH = 20000;
+var CONTACTENOS_FIRESTORE_MAX_RETRIES = 3;
+var CONTACTENOS_FIRESTORE_RETRY_BASE_MS = 1000;
 var CONTACTENOS_DRIVE_FOLDER_ID = "1yRe1EEuSPXrv-ssv_qmpuY6oKmSxsRDw";
 var CONTACTENOS_TRANSITO_FORWARD_EMAIL = "pqrstransito@arjona-bolivar.gov.co";
 var CONTACTENOS_JUZGADO_FORWARD_DESTINATARIOS = [
@@ -291,7 +293,13 @@ function registrarYResponderCorreoContactenos(mensaje) {
       documentoSeguimiento.fields || {}
     );
   } else {
-    registroSeguimiento = crearRadicadoCorreoContactenos(mensaje, email, idMensaje, rutaSeguimiento);
+    registroSeguimiento = crearRadicadoCorreoContactenos(
+      mensaje,
+      email,
+      idMensaje,
+      rutaSeguimiento,
+      documentoSeguimiento
+    );
   }
 
   var adjuntosPdf = guardarAdjuntosPdfContactenos(mensaje, idSeguimiento);
@@ -485,7 +493,13 @@ function obtenerCuerpoTextoContactenos(mensaje) {
     .trim();
 }
 
-function crearRadicadoCorreoContactenos(mensaje, email, idMensaje, rutaSeguimiento) {
+function crearRadicadoCorreoContactenos(
+  mensaje,
+  email,
+  idMensaje,
+  rutaSeguimiento,
+  documentoSeguimientoInicial
+) {
   var ahora = mensaje.getDate();
   var anio = Number(Utilities.formatDate(ahora, "America/Bogota", "yyyy"));
   var secuenciaRuta = "radicadosEntradaSecuencias/" + anio;
@@ -494,7 +508,9 @@ function crearRadicadoCorreoContactenos(mensaje, email, idMensaje, rutaSeguimien
   var datosRadicado;
 
   for (var intento = 0; intento < 3; intento++) {
-    var seguimientoExistente = leerDocumentoFirestoreContactenos(rutaSeguimiento);
+    var seguimientoExistente = intento === 0
+      ? documentoSeguimientoInicial
+      : leerDocumentoFirestoreContactenos(rutaSeguimiento);
     if (seguimientoExistente) {
       return decodificarCamposFirestoreContactenos(seguimientoExistente.fields || {});
     }
@@ -675,16 +691,30 @@ function enviarSolicitudFirestoreContactenos(metodo, ruta, cuerpo, permitirAusen
     opciones.contentType = "application/json";
     opciones.payload = JSON.stringify(cuerpo);
   }
-  var respuesta = UrlFetchApp.fetch(url, opciones);
-  var codigo = respuesta.getResponseCode();
-  if (permitirAusente && codigo === 404) return null;
-  var texto = respuesta.getContentText();
-  if (codigo < 200 || codigo >= 300) {
-    var error = new Error("Firestore rechazó el registro automático (" + codigo + "): " + texto);
-    error.code = codigo;
-    throw error;
+  for (var intento = 0; ; intento++) {
+    var respuesta = UrlFetchApp.fetch(url, opciones);
+    var codigo = respuesta.getResponseCode();
+    if (permitirAusente && codigo === 404) return null;
+    if (codigo === 429 && intento < CONTACTENOS_FIRESTORE_MAX_RETRIES) {
+      var espera = CONTACTENOS_FIRESTORE_RETRY_BASE_MS * Math.pow(2, intento)
+        + Math.floor(Math.random() * 250);
+      Logger.log(
+        "Firestore respondió HTTP 429; reintento "
+          + (intento + 1) + " de " + CONTACTENOS_FIRESTORE_MAX_RETRIES
+          + " en " + espera + " ms."
+      );
+      Utilities.sleep(espera);
+      continue;
+    }
+
+    var texto = respuesta.getContentText();
+    if (codigo < 200 || codigo >= 300) {
+      var error = new Error("Firestore rechazó el registro automático (" + codigo + "): " + texto);
+      error.code = codigo;
+      throw error;
+    }
+    return texto ? JSON.parse(texto) : {};
   }
-  return texto ? JSON.parse(texto) : {};
 }
 
 function nombreDocumentoFirestoreContactenos(ruta) {

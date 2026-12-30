@@ -713,8 +713,18 @@ service cloud.firestore {
           && request.resource.data.dependencia == resource.data.dependencia
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'dependenciasRechazadas',
-            'rechazosCompetencia'
+            'rechazosCompetencia',
+            'notificacionActualizadaEn'
           ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'notificacionActualizadaEn'
+            ])
+            || (
+              request.resource.data.notificacionActualizadaEn is string
+              && request.resource.data.notificacionActualizadaEn.size() <= 100
+            )
+          )
           && request.resource.data.dependenciasRechazadas is list
           && request.resource.data.dependenciasRechazadas.size()
             == resource.data.get('dependenciasRechazadas', []).size() + 1
@@ -1390,9 +1400,18 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isAdmin()
         && migracionId == 'ciudadanos-v1'
-        && request.resource.data.keys().hasOnly(['version', 'completadaEn'])
-        && request.resource.data.version == 2
-        && request.resource.data.completadaEn is string;
+        && (
+          (
+            request.resource.data.keys().hasOnly(['version', 'ultimoDocumento'])
+            && request.resource.data.version == 1
+            && request.resource.data.ultimoDocumento is string
+          )
+          || (
+            request.resource.data.keys().hasOnly(['version', 'completadaEn'])
+            && request.resource.data.version == 2
+            && request.resource.data.completadaEn is string
+          )
+        );
       allow delete: if false;
     }
 

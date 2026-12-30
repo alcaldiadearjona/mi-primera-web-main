@@ -915,7 +915,8 @@ window.rechazarRadicadoCompetencia = async function(id, coleccion = '') {
             dependencia: radicado.dependencia,
             fechaRechazo,
             fechaHoraRechazo
-          })
+          }),
+          notificacionActualizadaEn: fechaHoraRechazo
         });
       }
       transaction.delete(copiaRef);

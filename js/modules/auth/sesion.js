@@ -12,7 +12,8 @@ import {
 import { auth, db } from '../../config/firebase-config.js';
 import {
   cargarDatosDesdeFirebase,
-  obtenerAnoInicialRadicados
+  obtenerAnoInicialRadicados,
+  obtenerPeriodoMasRecienteRadicados
 } from '../../services/radicados.js';
 import { publicarConsultasPublicasCiudadanasFaltantes } from '../../services/consulta-publica.js';
 import {
@@ -410,11 +411,19 @@ async function configurarUsuario(usuario, rolElegido = '') {
       }
     }
 
-    const anoActual = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'America/Bogota',
-      year: 'numeric'
-    }).format(new Date());
-    await cargarDatosDesdeFirebase({ ano: anoActual, mes: '' });
+    let periodoInicial;
+    try {
+      periodoInicial = await obtenerPeriodoMasRecienteRadicados();
+    } catch (error) {
+      console.error('No fue posible consultar el periodo más reciente de radicados:', error);
+      const periodoActual = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'America/Bogota',
+        year: 'numeric',
+        month: '2-digit'
+      }).format(new Date());
+      periodoInicial = { ano: periodoActual.slice(0, 4), mes: periodoActual.slice(5, 7) };
+    }
+    await cargarDatosDesdeFirebase(periodoInicial);
     try {
       establecerAnoInicialDisponible(await obtenerAnoInicialRadicados());
     } catch (error) {

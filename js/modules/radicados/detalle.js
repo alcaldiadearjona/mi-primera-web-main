@@ -47,11 +47,19 @@ export function abrirDependencia(nombreDep) {
   const selectMes = document.getElementById('filtroMes');
   if (inputBuscar) inputBuscar.value = "";
   ultimaBusquedaRadicados = '';
-  const fechaActual = new Date();
-  if (selectAno) selectAno.value = String(fechaActual.getFullYear());
-  if (selectMes) selectMes.value = '';
 
   let lista = datosRadicados[nombreDep] || [];
+  const fechasDisponibles = lista
+    .map(registro => String(registro.fechaRadicacion || '').slice(0, 10))
+    .filter(fecha => /^\d{4}-\d{2}-\d{2}$/.test(fecha))
+    .sort();
+  const ultimaFecha = fechasDisponibles[fechasDisponibles.length - 1] || '';
+  if (selectAno) {
+    selectAno.value = ultimaFecha
+      ? ultimaFecha.slice(0, 4)
+      : String(new Date().getFullYear());
+  }
+  if (selectMes) selectMes.value = ultimaFecha ? ultimaFecha.slice(5, 7) : '';
   
   // Ordenar automáticamente del más reciente al más antiguo
   lista.sort((a, b) => new Date(b.fechaRadicacion) - new Date(a.fechaRadicacion));

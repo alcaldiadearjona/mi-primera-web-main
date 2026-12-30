@@ -1,9 +1,14 @@
 import {
   collection,
+  documentId,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
+  query,
+  startAfter,
   setDoc,
 } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
 import { db, RADICADOS_COLLECTION } from '../config/firebase-config.js';
@@ -12,6 +17,7 @@ import { obtenerUrlHttpsSegura } from '../utils/helpers.js';
 
 export const COLECCION_CONSULTA_PUBLICA = 'consultaPublicaRadicados';
 const REFERENCIA_MIGRACION = doc(db, 'consultaPublicaMigraciones', 'ciudadanos-v1');
+const TAMANO_PAGINA_MIGRACION_PUBLICA = 250;
 
 function crearVistaPublica(radicado, registro) {
   const otrosEstados = String(registro.otrosEstados || '').trim();
@@ -98,7 +104,16 @@ export async function publicarConsultasPublicasCiudadanasFaltantes() {
   const migracion = await getDoc(REFERENCIA_MIGRACION);
   if (migracion.exists() && migracion.data().version === 2) return 0;
 
-  const radicados = await getDocs(collection(db, RADICADOS_COLLECTION));
+  const ultimoDocumento = migracion.exists()
+    ? String(migracion.data().ultimoDocumento || '')
+    : '';
+  const condiciones = [orderBy(documentId())];
+  if (ultimoDocumento) condiciones.push(startAfter(ultimoDocumento));
+  condiciones.push(limit(TAMANO_PAGINA_MIGRACION_PUBLICA));
+  const radicados = await getDocs(query(
+    collection(db, RADICADOS_COLLECTION),
+    ...condiciones
+  ));
   const faltantes = radicados.docs.filter(documento => (
     typeof documento.data().radicado === 'string'
     && documento.data().radicado === documento.id
@@ -111,9 +126,16 @@ export async function publicarConsultasPublicasCiudadanasFaltantes() {
       crearVistaPublica(documento.id, documento.data())
     )));
   }
-  await setDoc(REFERENCIA_MIGRACION, {
-    version: 2,
-    completadaEn: new Date().toISOString()
-  });
+  if (radicados.size < TAMANO_PAGINA_MIGRACION_PUBLICA) {
+    await setDoc(REFERENCIA_MIGRACION, {
+      version: 2,
+      completadaEn: new Date().toISOString()
+    });
+  } else {
+    await setDoc(REFERENCIA_MIGRACION, {
+      version: 1,
+      ultimoDocumento: radicados.docs[radicados.docs.length - 1].id
+    });
+  }
   return faltantes.length;
 }

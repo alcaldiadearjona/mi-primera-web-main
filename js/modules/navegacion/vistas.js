@@ -10,7 +10,10 @@ import {
 import { establecerFormularioVisible, prepararVistaPQRSF } from '../radicados/formulario.js';
 import { cargarResumenRadicadosSalida } from '../radicados/generacion-salida.js';
 import { asegurarDatosIAS } from '../ias/tablero.js';
-import { cargarDatosDesdeFirebase } from '../../services/radicados.js';
+import {
+  cargarDatosDesdeFirebase,
+  obtenerPeriodoMasRecienteRadicados
+} from '../../services/radicados.js';
 
 function mostrarVista(idVista) {
   document.body.classList.remove('detail-view-open');
@@ -110,10 +113,17 @@ window.mostrarInformes = function() {
   establecerCargaDependenciasInforme();
   void (async () => {
     if (!await asegurarAniosInformes()) return;
-    const ano = document.getElementById('filtroAnoInformes')?.value || String(new Date().getFullYear());
+    const filtroAno = document.getElementById('filtroAnoInformes');
+    const filtroMes = document.getElementById('filtroMesInformes');
+    if (filtroMes && filtroMes.dataset.inicializado !== 'true') {
+      const periodo = await obtenerPeriodoMasRecienteRadicados();
+      if (filtroAno) filtroAno.value = periodo.ano;
+      filtroMes.value = periodo.mes;
+      filtroMes.dataset.inicializado = 'true';
+    }
     await cargarDatosDesdeFirebase({
-      ano,
-      mes: '',
+      ano: filtroAno?.value || String(new Date().getFullYear()),
+      mes: filtroMes?.value || '',
       forzar: false,
       actualizarVista: false
     });

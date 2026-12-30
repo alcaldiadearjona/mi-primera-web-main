@@ -3,8 +3,11 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   runTransaction,
+  startAfter,
   where,
   writeBatch
 } from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js';
@@ -45,6 +48,7 @@ const COLECCION_SECUENCIAS_ENTRADA = 'radicadosEntradaSecuencias';
 const MINIMO_SECUENCIA_ENTRADA_2026 = 4380;
 const MAX_PDFS_POR_CARGA_GESTION = 20;
 const MAX_TAMANO_PDF_GESTION = 30 * 1024 * 1024;
+const PAGINA_ARCHIVO_CONOCIMIENTO = 10;
 const pdfsBibliotecaGestion = [];
 let cargaPdfGestionEnCurso = false;
 let cargaBibliotecaPdfGestionEnCurso = false;
@@ -61,6 +65,13 @@ let datosPendienteGestion = null;
 let adjuntosSolicitudPendienteGestion = [];
 let cantidadVisiblePendientes = 6;
 let seleccionPQRSFPendienteEnCurso = false;
+let registrosPQRSConocimientoArchivadas = [];
+let cursorPQRSConocimientoArchivadas = null;
+let hayMasPQRSConocimientoArchivadas = true;
+let cargaPQRSConocimientoArchivadasEnCurso = false;
+let paginaPQRSConocimientoArchivadasCargada = false;
+let recargarPQRSConocimientoArchivadasAlTerminar = false;
+let cantidadVisiblePQRSConocimientoArchivadas = 2;
 const observadoresPresenciaPQRS = new Map();
 const reservasPQRSEnLiberacion = new Set();
 
@@ -1339,7 +1350,7 @@ async function archivarCorreoParaConocimiento(registro, boton) {
     establecerDependenciasGestion({});
     await Promise.all([
       cargarPQRSFPendientes(),
-      cargarPQRSConocimientoArchivadas()
+      cargarPQRSConocimientoArchivadas({ reiniciar: true })
     ]);
     await mostrarAviso(
       `El radicado ${registro.radicado || ''} quedó archivado para conocimiento.`,
@@ -1359,98 +1370,163 @@ async function archivarCorreoParaConocimiento(registro, boton) {
   }
 }
 
-async function cargarPQRSConocimientoArchivadas() {
+function renderizarPQRSConocimientoArchivadas(lista) {
+  lista.replaceChildren();
+  registrosPQRSConocimientoArchivadas
+    .slice(0, cantidadVisiblePQRSConocimientoArchivadas)
+    .forEach(registro => {
+      const entrada = document.createElement('article');
+      entrada.className = 'pqrs-pending-archive-entry';
+      const titulo = document.createElement('strong');
+      titulo.className = 'pqrs-pending-number';
+      titulo.textContent = registro.radicado || 'Sin radicado';
+      const detalle = document.createElement('span');
+      detalle.className = 'pqrs-pending-details';
+      const fechaArchivado = Date.parse(registro.paraConocimientoEn || '');
+      const fechaArchivadoTexto = Number.isNaN(fechaArchivado)
+        ? ''
+        : new Intl.DateTimeFormat('es-CO', {
+            dateStyle: 'short',
+            timeStyle: 'short',
+            timeZone: 'America/Bogota'
+          }).format(fechaArchivado);
+      detalle.textContent = [
+        registro.remitente || 'Remitente sin dato',
+        registro.asunto || 'Correo sin asunto',
+        registro.paraConocimientoPor
+          ? `Archivado por ${registro.paraConocimientoPor}`
+          : '',
+        fechaArchivadoTexto ? `Fecha: ${fechaArchivadoTexto}` : ''
+      ].filter(Boolean).join(' · ');
+      entrada.append(titulo, detalle);
+
+      (Array.isArray(registro.pdfAdjuntosCorreo) ? registro.pdfAdjuntosCorreo : [])
+        .forEach(adjunto => {
+          const url = obtenerUrlHttpsSegura(adjunto?.url);
+          if (!url) return;
+          const enlace = document.createElement('a');
+          enlace.href = url;
+          enlace.target = '_blank';
+          enlace.rel = 'noopener noreferrer';
+          enlace.textContent = adjunto.nombre || 'Abrir PDF';
+          entrada.append(enlace);
+        });
+      lista.append(entrada);
+    });
+
+  if (!registrosPQRSConocimientoArchivadas.length && !hayMasPQRSConocimientoArchivadas) {
+    const vacio = document.createElement('p');
+    vacio.className = 'pqrs-pending-empty';
+    vacio.textContent = 'Aún no hay correos archivados para conocimiento.';
+    lista.append(vacio);
+    return;
+  }
+
+  if (
+    cantidadVisiblePQRSConocimientoArchivadas < registrosPQRSConocimientoArchivadas.length
+    || hayMasPQRSConocimientoArchivadas
+  ) {
+    const verMas = document.createElement('button');
+    verMas.type = 'button';
+    verMas.className = 'pqrs-pending-show-more';
+    verMas.textContent = cantidadVisiblePQRSConocimientoArchivadas
+      < registrosPQRSConocimientoArchivadas.length
+      ? 'Ver más archivados'
+      : 'Cargar más archivados';
+    verMas.addEventListener('click', () => {
+      if (
+        cantidadVisiblePQRSConocimientoArchivadas
+        < registrosPQRSConocimientoArchivadas.length
+      ) {
+        cantidadVisiblePQRSConocimientoArchivadas += 2;
+        renderizarPQRSConocimientoArchivadas(lista);
+      } else {
+        verMas.disabled = true;
+        verMas.textContent = 'Cargando…';
+        void cargarPQRSConocimientoArchivadas({ siguiente: true });
+      }
+    });
+    lista.append(verMas);
+  }
+}
+
+async function cargarPQRSConocimientoArchivadas({ siguiente = false, reiniciar = false } = {}) {
   const lista = document.getElementById('listaPQRSConocimientoArchivadas');
   if (!lista) return;
-  lista.replaceChildren();
+  if (cargaPQRSConocimientoArchivadasEnCurso) {
+    if (reiniciar) recargarPQRSConocimientoArchivadasAlTerminar = true;
+    return;
+  }
 
+  if (reiniciar) {
+    registrosPQRSConocimientoArchivadas = [];
+    cursorPQRSConocimientoArchivadas = null;
+    hayMasPQRSConocimientoArchivadas = true;
+    paginaPQRSConocimientoArchivadasCargada = false;
+    cantidadVisiblePQRSConocimientoArchivadas = 2;
+  } else if (paginaPQRSConocimientoArchivadasCargada && !siguiente) {
+    renderizarPQRSConocimientoArchivadas(lista);
+    return;
+  }
+  if (!hayMasPQRSConocimientoArchivadas && siguiente) return;
+
+  if (!registrosPQRSConocimientoArchivadas.length) {
+    lista.replaceChildren();
+    const cargando = document.createElement('p');
+    cargando.className = 'pqrs-pending-empty';
+    cargando.textContent = 'Cargando correos archivados…';
+    lista.append(cargando);
+  }
+
+  cargaPQRSConocimientoArchivadasEnCurso = true;
   try {
+    const condiciones = [
+      where('otrosEstados', '==', 'Para Conocimiento'),
+      where('estado', '==', 'CERRADO'),
+      where('origenSolicitud', '==', 'recepcion'),
+      orderBy('paraConocimientoEn', 'desc')
+    ];
+    if (cursorPQRSConocimientoArchivadas) {
+      condiciones.push(startAfter(cursorPQRSConocimientoArchivadas));
+    }
+    condiciones.push(limit(PAGINA_ARCHIVO_CONOCIMIENTO));
     const archivadas = await getDocs(query(
       collection(db, RADICADOS_COLLECTION),
-      where('otrosEstados', '==', 'Para Conocimiento')
+      ...condiciones
     ));
-    const registros = archivadas.docs
-      .map(documento => ({ id: documento.id, ...documento.data() }))
-      .filter(registro => (
-        registro.estado === 'CERRADO'
-        && registro.origenSolicitud === 'recepcion'
-        && Boolean(registro.correoOrigenId)
-      ))
-      .sort((a, b) => String(b.paraConocimientoEn || '').localeCompare(
-        String(a.paraConocimientoEn || '')
-      ));
-
-    if (!registros.length) {
-      const vacio = document.createElement('p');
-      vacio.className = 'pqrs-pending-empty';
-      vacio.textContent = 'Aún no hay correos archivados para conocimiento.';
-      lista.append(vacio);
-      return;
+    const documentos = archivadas.docs;
+    if (documentos.length) {
+      cursorPQRSConocimientoArchivadas = documentos[documentos.length - 1];
     }
-
-    let cantidadVisible = 2;
-    const renderizarArchivadas = () => {
-      lista.replaceChildren();
-      registros.slice(0, cantidadVisible).forEach(registro => {
-        const entrada = document.createElement('article');
-        entrada.className = 'pqrs-pending-archive-entry';
-        const titulo = document.createElement('strong');
-        titulo.className = 'pqrs-pending-number';
-        titulo.textContent = registro.radicado || 'Sin radicado';
-        const detalle = document.createElement('span');
-        detalle.className = 'pqrs-pending-details';
-        const fechaArchivado = Date.parse(registro.paraConocimientoEn || '');
-        const fechaArchivadoTexto = Number.isNaN(fechaArchivado)
-          ? ''
-          : new Intl.DateTimeFormat('es-CO', {
-              dateStyle: 'short',
-              timeStyle: 'short',
-              timeZone: 'America/Bogota'
-            }).format(fechaArchivado);
-        detalle.textContent = [
-          registro.remitente || 'Remitente sin dato',
-          registro.asunto || 'Correo sin asunto',
-          registro.paraConocimientoPor
-            ? `Archivado por ${registro.paraConocimientoPor}`
-            : '',
-          fechaArchivadoTexto ? `Fecha: ${fechaArchivadoTexto}` : ''
-        ].filter(Boolean).join(' · ');
-        entrada.append(titulo, detalle);
-
-        (Array.isArray(registro.pdfAdjuntosCorreo) ? registro.pdfAdjuntosCorreo : [])
-          .forEach(adjunto => {
-            const url = obtenerUrlHttpsSegura(adjunto?.url);
-            if (!url) return;
-            const enlace = document.createElement('a');
-            enlace.href = url;
-            enlace.target = '_blank';
-            enlace.rel = 'noopener noreferrer';
-            enlace.textContent = adjunto.nombre || 'Abrir PDF';
-            entrada.append(enlace);
-          });
-        lista.append(entrada);
-      });
-
-      if (cantidadVisible < registros.length) {
-        const verMas = document.createElement('button');
-        verMas.type = 'button';
-        verMas.className = 'pqrs-pending-show-more';
-        verMas.textContent = 'Ver más archivados';
-        verMas.addEventListener('click', () => {
-          cantidadVisible += 2;
-          renderizarArchivadas();
-        });
-        lista.append(verMas);
-      }
-    };
-    renderizarArchivadas();
+    hayMasPQRSConocimientoArchivadas = documentos.length === PAGINA_ARCHIVO_CONOCIMIENTO;
+    const registros = documentos
+      .map(documento => ({ id: documento.id, ...documento.data() }))
+      .filter(registro => Boolean(registro.correoOrigenId));
+    registrosPQRSConocimientoArchivadas.push(...registros);
+    paginaPQRSConocimientoArchivadasCargada = true;
+    renderizarPQRSConocimientoArchivadas(lista);
   } catch (error) {
     console.error('No fue posible cargar el archivo de correos para conocimiento:', error);
-    const mensaje = document.createElement('p');
-    mensaje.className = 'pqrs-pending-empty';
-    mensaje.setAttribute('role', 'alert');
-    mensaje.textContent = `No fue posible cargar los correos archivados: ${error.message}`;
-    lista.replaceChildren(mensaje);
+    if (registrosPQRSConocimientoArchivadas.length) {
+      renderizarPQRSConocimientoArchivadas(lista);
+      const mensaje = document.createElement('p');
+      mensaje.className = 'pqrs-pending-empty';
+      mensaje.setAttribute('role', 'alert');
+      mensaje.textContent = `No fue posible cargar más correos archivados: ${error.message}`;
+      lista.append(mensaje);
+    } else {
+      const mensaje = document.createElement('p');
+      mensaje.className = 'pqrs-pending-empty';
+      mensaje.setAttribute('role', 'alert');
+      mensaje.textContent = `No fue posible cargar los correos archivados: ${error.message}`;
+      lista.replaceChildren(mensaje);
+    }
+  } finally {
+    cargaPQRSConocimientoArchivadasEnCurso = false;
+    if (recargarPQRSConocimientoArchivadasAlTerminar) {
+      recargarPQRSConocimientoArchivadasAlTerminar = false;
+      void cargarPQRSConocimientoArchivadas({ reiniciar: true });
+    }
   }
 }
 
@@ -1458,9 +1534,16 @@ async function cargarPQRSFPendientes() {
   if (!puedeConsultarPQRSFPendientes()) return;
   mostrarMensajePendientes('Cargando PQRS pendientes…');
   try {
+    const canalPendientes = obtenerCanalPendientesSesion();
+    const condicionesPendientes = [
+      where('estado', '==', 'PENDIENTE_GESTION')
+    ];
+    if (canalPendientes) {
+      condicionesPendientes.push(where('tipoCanal', '==', canalPendientes));
+    }
     const pendientes = await getDocs(query(
       collection(db, RADICADOS_COLLECTION),
-      where('estado', '==', 'PENDIENTE_GESTION')
+      ...condicionesPendientes
     ));
     const registros = pendientes.docs
       .map(documento => ({ id: documento.id, ...documento.data() }))
@@ -1489,7 +1572,6 @@ async function cargarPQRSFPendientes() {
       return;
     }
     sincronizarObservadoresPresencia(registros);
-    const canalPendientes = obtenerCanalPendientesSesion();
     const registrosVisibles = canalPendientes
       ? registros.filter(registro => registro.tipoCanal === canalPendientes)
       : registros;

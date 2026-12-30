@@ -4,6 +4,7 @@ import {
   calcularPascua,
   compararRadicadosPorConfirmacionYFecha,
   compararRadicadosPendientes,
+  estaDentroDeUltimosDias,
   evaluarEstadoAutomatico,
   formatearMayusculasIniciales,
   formatearIso,
@@ -30,6 +31,14 @@ test('siguienteLunes conserva los lunes y mueve los demás días al lunes siguie
 
 test('formatearIso rellena con ceros mes y día', () => {
   assert.equal(formatearIso(new Date(2026, 0, 5)), '2026-01-05');
+});
+
+test('estaDentroDeUltimosDias acepta marcas recientes y rechaza las vencidas o inválidas', () => {
+  const ahora = Date.parse('2026-12-30T16:00:00.000Z');
+  assert.equal(estaDentroDeUltimosDias('2026-12-27T16:00:00.000Z', 3, ahora), true);
+  assert.equal(estaDentroDeUltimosDias('2026-12-27T15:59:59.999Z', 3, ahora), false);
+  assert.equal(estaDentroDeUltimosDias('2026-12-27', 3, ahora), true);
+  assert.equal(estaDentroDeUltimosDias('fecha inválida', 3, ahora), false);
 });
 
 test('formatearMayusculasIniciales normaliza el texto y conserva correos y enlaces', () => {

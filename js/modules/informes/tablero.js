@@ -116,6 +116,24 @@ export async function asegurarAniosInformes() {
   }
 }
 
+async function cargarPeriodoDependenciasSeleccionado() {
+  const { ano, mes } = leerPeriodo();
+  establecerCargaDependenciasInforme();
+  try {
+    const { cargarDatosDesdeFirebase } = await import('../../services/radicados.js');
+    const cargado = await cargarDatosDesdeFirebase({
+      ano,
+      mes,
+      forzar: false,
+      actualizarVista: false
+    });
+    if (cargado) actualizarInformes();
+  } catch (error) {
+    console.error('No fue posible consultar el periodo seleccionado para el informe:', error);
+    establecerErrorDependenciasInforme();
+  }
+}
+
 function renderizarIndicadores(registros, periodo) {
   const resueltos = registros.filter(registro => registro.resuelto).length;
   const pendientes = registros.length - resueltos;
@@ -597,23 +615,10 @@ export function inicializarInformes() {
       }
     });
   });
-  document.getElementById('filtroAnoInformes')?.addEventListener('change', async event => {
-    const ano = event.currentTarget.value || String(new Date().getFullYear());
-    establecerCargaDependenciasInforme();
-    try {
-      const { cargarDatosDesdeFirebase } = await import('../../services/radicados.js');
-      await cargarDatosDesdeFirebase({
-        ano,
-        mes: '',
-        forzar: false,
-        actualizarVista: false
-      });
-    } catch (error) {
-      console.error('No fue posible consultar el año seleccionado para el informe:', error);
-      establecerErrorDependenciasInforme();
-    }
-  });
-  document.getElementById('filtroMesInformes')?.addEventListener('change', actualizarInformes);
+  document.getElementById('filtroAnoInformes')
+    ?.addEventListener('change', () => void cargarPeriodoDependenciasSeleccionado());
+  document.getElementById('filtroMesInformes')
+    ?.addEventListener('change', () => void cargarPeriodoDependenciasSeleccionado());
   window.addEventListener('resize', redimensionarGraficasInformes);
   actualizarInformes();
   cargarChartJs();

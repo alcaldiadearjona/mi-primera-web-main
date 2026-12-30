@@ -25,23 +25,29 @@ import {
 const periodosRadicadosCargados = new Map();
 const cargasPeriodoRadicados = new Map();
 let cargaAnoInicialRadicados;
+let cargaPeriodoMasRecienteRadicados;
+
+function crearCondicionesAccesoRadicados() {
+  if (!esAdministrador() && !esFuncionario()) {
+    throw new Error('Se requiere una sesión autorizada para consultar los radicados.');
+  }
+
+  const condiciones = [];
+  if (!esAdministrador() && esFuncionario()) {
+    condiciones.push(where('dependencia', '==', obtenerDependenciaSesion()));
+    if (obtenerFuncionarioAsignadoSesion()) {
+      condiciones.push(where('funcionarioAsignado', '==', obtenerFuncionarioAsignadoSesion()));
+    }
+  }
+  return condiciones;
+}
 
 export async function obtenerAnoInicialRadicados() {
   if (!cargaAnoInicialRadicados) {
     cargaAnoInicialRadicados = (async () => {
-      const condiciones = [];
-      if (!esAdministrador() && esFuncionario()) {
-        condiciones.push(where('dependencia', '==', obtenerDependenciaSesion()));
-        if (obtenerFuncionarioAsignadoSesion()) {
-          condiciones.push(where('funcionarioAsignado', '==', obtenerFuncionarioAsignadoSesion()));
-        }
-      }
-      if (!esAdministrador() && !esFuncionario()) {
-        throw new Error('Se requiere una sesión autorizada para consultar los radicados.');
-      }
       const snapshot = await getDocs(query(
         collection(db, RADICADOS_COLLECTION),
-        ...condiciones,
+        ...crearCondicionesAccesoRadicados(),
         orderBy('fechaRadicacion', 'asc'),
         limit(1)
       ));
@@ -59,6 +65,40 @@ export async function obtenerAnoInicialRadicados() {
     return await cargaAnoInicialRadicados;
   } catch (error) {
     cargaAnoInicialRadicados = null;
+    throw error;
+  }
+}
+
+export async function obtenerPeriodoMasRecienteRadicados() {
+  if (!cargaPeriodoMasRecienteRadicados) {
+    cargaPeriodoMasRecienteRadicados = (async () => {
+      const snapshot = await getDocs(query(
+        collection(db, RADICADOS_COLLECTION),
+        ...crearCondicionesAccesoRadicados(),
+        orderBy('fechaRadicacion', 'desc'),
+        limit(1)
+      ));
+      if (snapshot.empty) {
+        const periodoActual = new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'America/Bogota',
+          year: 'numeric',
+          month: '2-digit'
+        }).format(new Date());
+        return { ano: periodoActual.slice(0, 4), mes: periodoActual.slice(5, 7) };
+      }
+
+      const fecha = String(snapshot.docs[0].data().fechaRadicacion || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+        throw new Error('No fue posible determinar el periodo más reciente de los radicados.');
+      }
+      return { ano: fecha.slice(0, 4), mes: fecha.slice(5, 7) };
+    })();
+  }
+
+  try {
+    return await cargaPeriodoMasRecienteRadicados;
+  } catch (error) {
+    cargaPeriodoMasRecienteRadicados = null;
     throw error;
   }
 }
@@ -228,16 +268,7 @@ export async function cargarDatosDesdeFirebase(opciones = {}) {
     }
 
     const registrosRef = collection(db, RADICADOS_COLLECTION);
-    const condiciones = [];
-    if (!esAdministrador() && esFuncionario()) {
-      condiciones.push(where('dependencia', '==', obtenerDependenciaSesion()));
-      if (obtenerFuncionarioAsignadoSesion()) {
-        condiciones.push(where('funcionarioAsignado', '==', obtenerFuncionarioAsignadoSesion()));
-      }
-    }
-    if (!esAdministrador() && !esFuncionario()) {
-      throw new Error('Se requiere una sesión autorizada para consultar los radicados.');
-    }
+    const condiciones = crearCondicionesAccesoRadicados();
     condiciones.push(where('fechaRadicacion', '>=', rango.inicio));
     condiciones.push(where('fechaRadicacion', '<=', rango.fin));
     const promesaConsulta = (async () => {

@@ -34,6 +34,22 @@ export function formatearIso(fecha) {
   return `${y}-${m}-${d}`;
 }
 
+export function estaDentroDeUltimosDias(fecha, dias, ahora = Date.now()) {
+  const valor = String(fecha || '');
+  const duracion = Number(dias) * 24 * 60 * 60 * 1000;
+  if (!valor || !Number.isFinite(duracion) || duracion <= 0 || !Number.isFinite(ahora)) {
+    return false;
+  }
+
+  const limite = ahora - duracion;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    return valor >= new Date(limite).toISOString().slice(0, 10);
+  }
+
+  const instante = Date.parse(valor);
+  return Number.isFinite(instante) && instante >= limite;
+}
+
 export function formatearMayusculasIniciales(valor) {
   const partes = String(valor ?? '').split(
     /(https?:\/\/\S+|www\.\S+|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})/giu

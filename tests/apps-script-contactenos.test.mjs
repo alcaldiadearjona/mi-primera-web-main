@@ -48,6 +48,7 @@ function crearEntorno({
   from = '"<img src=x>" <ciudadano@example.com>',
   asunto = 'Consulta <urgente>',
   falloPrimerReenvioA = '',
+  fallosFirestore429 = 0,
   to = 'contactenos@arjona.gov.co',
   cc = '',
   bcc = ''
@@ -95,6 +96,7 @@ function crearEntorno({
   let falloPendiente = falloPrimerEnvio;
   let destinatarioConFalloPendiente = falloPrimerReenvioA;
   let siguienteTransaccion = 0;
+  let fallosFirestore429Pendientes = fallosFirestore429;
   let siguienteArchivo = 0;
   let siguienteDocumentoTemporal = 0;
   const archivosDrive = new Map();
@@ -102,6 +104,7 @@ function crearEntorno({
   const insercionesDrive = [];
   const blobsExportados = [];
   const htmlImportados = [];
+  const esperasFirestore = [];
   const contexto = {
     ContentService: {},
     GmailApp: {
@@ -186,6 +189,7 @@ function crearEntorno({
     },
     ScriptApp: { getOAuthToken: () => 'oauth-token' },
     Utilities: {
+      sleep: milisegundos => esperasFirestore.push(milisegundos),
       DigestAlgorithm: { SHA_256: 'SHA-256' },
       Charset: { UTF_8: 'UTF-8' },
       newBlob(contenido, contentType, nombre) {
@@ -229,6 +233,12 @@ function crearEntorno({
         const root = '/documents';
         const index = url.indexOf(root);
         const ruta = url.slice(index + root.length);
+        if (opciones.method === 'get' && fallosFirestore429Pendientes > 0) {
+          fallosFirestore429Pendientes -= 1;
+          return respuesta(429, {
+            error: { status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded.' }
+          });
+        }
         if (ruta.endsWith(':beginTransaction')) {
           siguienteTransaccion += 1;
           return respuesta(200, { transaction: `tx-${siguienteTransaccion}` });
@@ -291,7 +301,8 @@ function crearEntorno({
     documentosTemporales,
     insercionesDrive,
     blobsExportados,
-    htmlImportados
+    htmlImportados,
+    esperasFirestore
   };
 }
 
@@ -355,6 +366,18 @@ test('registra el correo con el consecutivo anual y envía el acuse con membrete
       entorno.contexto.Utilities.computeDigest('SHA-256', 'gmail-message-1', 'UTF-8')
     ).replace(/=+$/g, '')}`
   ).fields).correoEnviado, true);
+});
+
+test('reintenta lecturas de Firestore ante HTTP 429 con espera exponencial', () => {
+  const entorno = crearEntorno({ fallosFirestore429: 2 });
+
+  entorno.contexto.procesarCorreosContactenos();
+
+  assert.equal(entorno.esperasFirestore.length, 2);
+  assert.ok(entorno.esperasFirestore[0] >= 1000);
+  assert.ok(entorno.esperasFirestore[1] >= 2000);
+  assert.equal(entorno.correosEnviados.length, 1);
+  assert.equal(entorno.radicados.has('radicados/R-2026-04381'), true);
 });
 
 test('reintenta el acuse fallido sin crear un segundo radicado', () => {
