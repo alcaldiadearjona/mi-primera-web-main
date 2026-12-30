@@ -156,6 +156,26 @@ test('deja los cierres a tiempo y extemporáneos al final de cada mes', () => {
   );
 });
 
+test('deja R. por C. al final de su mes', () => {
+  const registros = [
+    {
+      id: 'r-por-c',
+      fechaRadicacion: '2026-12-20',
+      estado: 'R. por C.'
+    },
+    {
+      id: 'vigente',
+      fechaRadicacion: '2026-12-29',
+      fechaVencimiento: '2027-01-15'
+    }
+  ];
+
+  assert.deepEqual(
+    registros.sort(compararRadicadosPorConfirmacionYFecha).map(registro => registro.id),
+    ['vigente', 'r-por-c']
+  );
+});
+
 test('pone los próximos a vencer antes que los demás sin adelantar los cierres', () => {
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);

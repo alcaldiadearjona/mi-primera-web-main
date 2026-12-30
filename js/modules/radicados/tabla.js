@@ -15,13 +15,6 @@ import {
 } from '../auth/roles.js';
 import { buscarRegistroRadicado } from '../../data/registros.js';
 
-function esRemitidoPorCompetencia(registro) {
-  return Boolean(
-    registro?.remisionOrigenId
-    || (Array.isArray(registro?.dependenciasVinculadas) && registro.dependenciasVinculadas.length)
-  );
-}
-
 export const TIPOS_PETICION = [
   'Consulta',
   'Denuncia',
@@ -301,11 +294,16 @@ export function renderizarTablaRadicados(
     .format(new Date(fechaActual.getFullYear(), fechaActual.getMonth(), 1))
     .replace(/^./, character => character.toLocaleUpperCase('es-CO'));
   const radicadosOrdenados = [...lista].sort(compararRadicadosPorConfirmacionYFecha);
-  const radicadosCompetencia = radicadosOrdenados.filter(esRemitidoPorCompetencia);
+  const pendientesConfirmacion = radicadosOrdenados.filter(requiereConfirmacionCompetencia);
   const radicadosPorFecha = radicadosOrdenados.filter(registro => (
-    !esRemitidoPorCompetencia(registro)
+    !requiereConfirmacionCompetencia(registro)
   ));
-  const claveGrupoCompetencia = 'remitidos-competencia';
+  const claveGrupoConfirmacion = 'pendientes-confirmacion';
+  if (pendientesConfirmacion.length) {
+    gruposPorMes.set(claveGrupoConfirmacion, {
+      radicados: pendientesConfirmacion
+    });
+  }
 
   if (!hayFiltrosActivos || (periodoActualSeleccionado && !busquedaActiva && !mesSeleccionado)) {
     gruposPorMes.set(mesActualKey, { etiqueta: nombreMesActual, radicados: [] });
@@ -327,31 +325,11 @@ export function renderizarTablaRadicados(
     gruposPorMes.get(mesKey).radicados.push(reg);
   });
 
-  if (radicadosCompetencia.length) {
-    gruposPorMes.set(claveGrupoCompetencia, {
-      etiqueta: 'Remitidos por competencia',
-      radicados: radicadosCompetencia
-    });
-  }
-
   gruposPorMes.forEach((grupo, mesKey) => {
     const esMesActual = mesKey === mesActualKey;
-    const esGrupoCompetencia = mesKey === claveGrupoCompetencia;
+    const esGrupoConfirmacion = mesKey === claveGrupoConfirmacion;
     const grupoExpandido = mesesDesplegados.has(mesKey);
-    if (esGrupoCompetencia) {
-      const filaGrupoCompetencia = document.createElement('tr');
-      filaGrupoCompetencia.className = 'month-group-row';
-      filaGrupoCompetencia.innerHTML = `
-        <th colspan="15">
-          <div class="month-group-toggle" style="cursor: default;" role="heading" aria-level="3">
-            <i class="bi bi-send" aria-hidden="true"></i>
-            <span>${grupo.etiqueta}</span>
-            <span class="month-group-count">${grupo.radicados.length} ${grupo.radicados.length === 1 ? 'radicado' : 'radicados'}</span>
-          </div>
-        </th>
-      `;
-      tbody.appendChild(filaGrupoCompetencia);
-    } else if (!esMesActual) {
+    if (!esMesActual && !esGrupoConfirmacion) {
       const filaMes = document.createElement('tr');
       filaMes.className = 'month-group-row';
       filaMes.innerHTML = `
@@ -514,7 +492,7 @@ export function renderizarTablaRadicados(
     if (reg.id === radicadoActivoId && tr.dataset.collection === coleccionActiva) {
       tr.classList.add('is-active-row');
     }
-    tr.hidden = !esMesActual && !esGrupoCompetencia;
+    tr.hidden = !esMesActual && !esGrupoConfirmacion;
     tr.innerHTML = `
       <td style="text-align: center;">${pdfCellHtml}</td>
       <td title="${reg.radicado || ''}"><strong>${reg.radicado || ''}</strong></td>
@@ -578,9 +556,21 @@ export function renderizarTablaRadicados(
 <td>${reg.tipoCanal || '-'}</td>
     `;
 
-    tr.querySelector('.pqrs-pdf-trigger')?.addEventListener('click', () => (
-      abrirModalVisualizarSolicitud(reg, documentosPdf)
-    ));
+    const botonPdf = tr.querySelector('.pqrs-pdf-trigger');
+    if (botonPdf && documentosPdf.length === 1) {
+      const enlacePdf = document.createElement('a');
+      enlacePdf.className = 'pdf-badge pqrs-pdf-trigger';
+      enlacePdf.href = documentosPdf[0].url;
+      enlacePdf.target = '_blank';
+      enlacePdf.rel = 'noopener noreferrer';
+      enlacePdf.setAttribute('aria-label', 'Abrir PDF');
+      enlacePdf.textContent = 'Ver PDF';
+      botonPdf.replaceWith(enlacePdf);
+    } else {
+      botonPdf?.addEventListener('click', () => (
+        abrirModalVisualizarSolicitud(reg, documentosPdf)
+      ));
+    }
     tr.querySelector('.response-files-toggle')?.addEventListener('click', () => (
       abrirModalVisualizarRespuesta(reg, archivosRespuesta)
     ));

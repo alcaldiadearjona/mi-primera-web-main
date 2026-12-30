@@ -113,6 +113,7 @@ export function compararRadicadosPorConfirmacionYFecha(a, b) {
       registro.estado || 'VIGENTE'
     );
     if (estado.clase === 'status-proximo') return 0;
+    if (estado.texto === 'R. por C.') return 2;
     const esCerradoConCumplimiento = estado.texto === 'CERRADO'
       && Boolean(obtenerEtiquetaCumplimientoCierre(
         registro.fechaCargaRespuesta,
