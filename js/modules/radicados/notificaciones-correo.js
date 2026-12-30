@@ -1,6 +1,8 @@
 import { auth, GOOGLE_SCRIPT_URL } from '../../config/firebase-config.js';
 import { mostrarAviso } from '../ui/avisos.js';
 
+const VERSION_APPS_SCRIPT_ESPERADA = 'email-notifications-17';
+
 export async function enviarNotificacionCorreo(tipo, datos = {}) {
   const usuario = auth.currentUser;
   if (!usuario) throw new Error('Debes iniciar sesión para enviar una notificación por correo.');
@@ -22,16 +24,31 @@ export async function enviarNotificacionCorreo(tipo, datos = {}) {
 
   const resultado = await respuesta.json();
   if (resultado.status !== 'success') {
-    const versionAntigua = Boolean(resultado.version)
-      && resultado.version !== 'email-notifications-16';
+    const versionReportada = String(resultado.version || '');
+    const versionDifiere = Boolean(versionReportada)
+      && versionReportada !== VERSION_APPS_SCRIPT_ESPERADA;
+    const errorCuotaFirestore = resultado.stage === 'validando el perfil en Firestore'
+      && /\b429\b/.test(String(resultado.message || ''));
     const diagnostico = resultado.stage ? ` (etapa: ${resultado.stage})` : '';
-    const actualizacionPendiente = versionAntigua
-      ? ' El Apps Script aún está ejecutando una versión anterior; publica una nueva versión de la aplicación web.'
-      : resultado.version
-        ? ''
-        : ' El Apps Script respondió sin información de versión; revisa sus ejecuciones para identificar el error.';
+    const detalles = [];
+    if (versionDifiere) {
+      detalles.push(
+        `La aplicación espera ${VERSION_APPS_SCRIPT_ESPERADA}, pero Apps Script reporta ${versionReportada}; verifica que ambas versiones estén publicadas y sean compatibles.`
+      );
+    }
+    if (errorCuotaFirestore) {
+      detalles.push(
+        'Firestore rechazó la lectura con HTTP 429; revisa la cuota de lecturas del proyecto.'
+      );
+    }
+    if (!resultado.version) {
+      detalles.push(
+        'Apps Script respondió sin información de versión; revisa sus ejecuciones para identificar el error.'
+      );
+    }
+    const detalleError = detalles.length ? ` ${detalles.join(' ')}` : '';
     throw new Error(
-      `${resultado.message || 'El servicio de correo no pudo procesar la notificación.'}${diagnostico}${actualizacionPendiente}`
+      `${resultado.message || 'El servicio de correo no pudo procesar la notificación.'}${diagnostico}${detalleError}`
     );
   }
   return resultado;

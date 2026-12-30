@@ -544,9 +544,39 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   margin-top: 6px;
 }
 
+.pqrs-original-attachment {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+}
+
 .pqrs-original-attachments a {
   color: #166534;
   overflow-wrap: anywhere;
+}
+
+.pqrs-original-attachment-remove {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #fecaca;
+  border-radius: 50%;
+  background: #fff;
+  color: #b91c1c;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pqrs-original-attachment-remove:hover,
+.pqrs-original-attachment-remove:focus-visible {
+  border-color: #b91c1c;
+  background: #fef2f2;
 }
 
 .pqrs-pending-files {

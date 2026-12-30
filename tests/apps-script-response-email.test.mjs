@@ -37,7 +37,8 @@ function crearEntorno({
   archivosRespuesta = [fileId],
   soloEvidencia = false,
   enviarAlCiudadano = true,
-  tamanoArchivo = 7
+  tamanoArchivo = 7,
+  codigoHttpPerfil = 200
 } = {}) {
   const correosEnviados = [];
   const propiedades = new Map();
@@ -74,7 +75,7 @@ function crearEntorno({
         const datos = esPerfil ? perfil : radicado;
         return {
           getResponseCode() {
-            return 200;
+            return esPerfil ? codigoHttpPerfil : 200;
           },
           getContentText() {
             return JSON.stringify({ fields: camposFirestore(datos) });
@@ -253,6 +254,18 @@ test('does not send a response belonging to another dependency', () => {
 
   assert.equal(resultado.status, 'error');
   assert.match(resultado.message, /No tienes permiso/);
+  assert.equal(entorno.correosEnviados.length, 0);
+});
+
+test('identifies Firestore read quota errors separately from authorization errors', () => {
+  const entorno = crearEntorno({ codigoHttpPerfil: 429 });
+
+  const resultado = entorno.enviarRespuesta();
+
+  assert.equal(resultado.status, 'error');
+  assert.equal(resultado.version, 'email-notifications-17');
+  assert.equal(resultado.stage, 'validando el perfil en Firestore');
+  assert.match(resultado.message, /límite de lecturas o solicitudes \(HTTP 429\)/);
   assert.equal(entorno.correosEnviados.length, 0);
 });
 

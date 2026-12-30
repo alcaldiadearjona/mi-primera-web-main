@@ -58,6 +58,7 @@ function obtenerUltimoSecuenciaEntrada(anio, secuencia) {
 let modoFormularioPQRSF = 'directo';
 let radicadoPendienteGestion = '';
 let datosPendienteGestion = null;
+let adjuntosSolicitudPendienteGestion = [];
 let cantidadVisiblePendientes = 6;
 let seleccionPQRSFPendienteEnCurso = false;
 const observadoresPresenciaPQRS = new Map();
@@ -85,11 +86,88 @@ async function renombrarPdfPorRadicado(radicado, uploadId, idRegistro = radicado
   }
 }
 
+function obtenerAdjuntosSolicitud(registro) {
+  const adjuntosCorreo = Array.isArray(registro?.pdfAdjuntosCorreo)
+    ? registro.pdfAdjuntosCorreo
+    : [];
+  if (adjuntosCorreo.length) return adjuntosCorreo;
+
+  const esRecepcion = ['ciudadano', 'recepcion'].includes(registro?.origenSolicitud);
+  const url = registro?.pdfCiudadanoUrl || (esRecepcion ? registro?.pdfUrl : '');
+  if (!url) return [];
+  return [{
+    nombre: registro?.pdfCiudadanoNombre || (
+      registro?.origenSolicitud === 'recepcion'
+        ? 'Abrir documento adjunto en Recepción'
+        : 'Abrir solicitud original del ciudadano'
+    ),
+    url
+  }];
+}
+
 function tieneDocumentoAdjuntoSolicitud(registro) {
-  return ['ciudadano', 'recepcion'].includes(registro?.origenSolicitud)
-    && Boolean(obtenerUrlHttpsSegura(
-      registro.pdfCiudadanoUrl || registro.pdfUrl || ''
-    ));
+  if (!['ciudadano', 'recepcion'].includes(registro?.origenSolicitud)) return false;
+  const adjuntos = registro === datosPendienteGestion
+    ? adjuntosSolicitudPendienteGestion
+    : obtenerAdjuntosSolicitud(registro);
+  return adjuntos.some(adjunto => Boolean(obtenerUrlHttpsSegura(adjunto?.url)));
+}
+
+function renderizarAdjuntosSolicitudPendiente() {
+  const grupo = document.getElementById('grupoSolicitudOriginalCiudadano');
+  const lista = document.getElementById('listaAdjuntosSolicitudOriginal');
+  if (!grupo || !lista) return;
+
+  lista.replaceChildren();
+  const adjuntosOriginales = obtenerAdjuntosSolicitud(datosPendienteGestion);
+  if (!adjuntosOriginales.length) {
+    grupo.hidden = true;
+    grupo.style.display = 'none';
+    return;
+  }
+
+  grupo.hidden = false;
+  grupo.style.display = '';
+  const adjuntosVisibles = adjuntosSolicitudPendienteGestion.filter(adjunto =>
+    obtenerUrlHttpsSegura(adjunto?.url)
+  );
+  if (!adjuntosVisibles.length) {
+    const vacio = document.createElement('small');
+    vacio.textContent = 'No quedan PDF adjuntos a esta solicitud.';
+    lista.append(vacio);
+    return;
+  }
+
+  adjuntosSolicitudPendienteGestion.forEach((adjunto, indice) => {
+    const url = obtenerUrlHttpsSegura(adjunto?.url);
+    if (!url) return;
+
+    const fila = document.createElement('span');
+    fila.className = 'pqrs-original-attachment';
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.target = '_blank';
+    enlace.rel = 'noopener noreferrer';
+    enlace.textContent = adjunto.nombre || 'Abrir PDF adjunto';
+
+    const quitar = document.createElement('button');
+    quitar.type = 'button';
+    quitar.className = 'pqrs-original-attachment-remove';
+    quitar.textContent = '×';
+    quitar.title = 'Quitar PDF de esta solicitud';
+    quitar.setAttribute(
+      'aria-label',
+      `Quitar ${adjunto.nombre || 'PDF adjunto'} de esta solicitud`
+    );
+    quitar.addEventListener('click', () => {
+      adjuntosSolicitudPendienteGestion.splice(indice, 1);
+      establecerModoFormularioPQRSF('gestion');
+      renderizarAdjuntosSolicitudPendiente();
+    });
+
+    fila.append(enlace, quitar);
+    lista.append(fila);
+  });
 }
 
 function actualizarCampoNotificacionRespuesta(tipoSelectId, campoId, etiquetaId) {
@@ -777,6 +855,7 @@ async function seleccionarPQRSFPendiente(id, registro, botonSeleccion) {
       gestionAsignadaNombre: nombreGestor,
       gestionAsignadaPresenciaToken: tokenPresencia
     };
+    adjuntosSolicitudPendienteGestion = [...obtenerAdjuntosSolicitud(datosPendienteGestion)];
     document.getElementById('pqrsForm')?.reset();
     actualizarEtiquetaPdfGestion();
     establecerModoFormularioPQRSF('gestion');
@@ -801,39 +880,7 @@ async function seleccionarPQRSFPendiente(id, registro, botonSeleccion) {
     if (formularioRecepcion) formularioRecepcion.style.display = 'none';
     actualizarEstadoBotonRecepcion(false);
     const grupoSolicitudOriginal = document.getElementById('grupoSolicitudOriginalCiudadano');
-    const listaAdjuntos = document.getElementById('listaAdjuntosSolicitudOriginal');
-    const adjuntosCorreo = Array.isArray(registro.pdfAdjuntosCorreo)
-      ? registro.pdfAdjuntosCorreo
-      : [];
-    const adjuntosSolicitud = adjuntosCorreo.length
-      ? adjuntosCorreo
-      : (() => {
-          const esRecepcion = ['ciudadano', 'recepcion'].includes(registro.origenSolicitud);
-          const url = registro.pdfCiudadanoUrl || (esRecepcion ? registro.pdfUrl : '');
-          return url ? [{
-            nombre: registro.pdfCiudadanoNombre || (
-              registro.origenSolicitud === 'recepcion'
-                ? 'Abrir documento adjunto en Recepción'
-                : 'Abrir solicitud original del ciudadano'
-            ),
-            url
-          }] : [];
-        })();
-    listaAdjuntos?.replaceChildren();
-    adjuntosSolicitud.forEach(adjunto => {
-      const url = obtenerUrlHttpsSegura(adjunto.url);
-      if (!url || !listaAdjuntos) return;
-      const enlace = document.createElement('a');
-      enlace.href = url;
-      enlace.target = '_blank';
-      enlace.rel = 'noopener noreferrer';
-      enlace.textContent = adjunto.nombre || 'Abrir PDF adjunto';
-      listaAdjuntos.append(enlace);
-    });
-    if (grupoSolicitudOriginal && listaAdjuntos?.childElementCount) {
-      grupoSolicitudOriginal.hidden = false;
-      grupoSolicitudOriginal.style.display = '';
-    }
+    if (grupoSolicitudOriginal) renderizarAdjuntosSolicitudPendiente();
     establecerDependenciasGestion(registro);
     calcularFechaVencimiento();
     establecerFormularioVisible(true);
@@ -882,6 +929,7 @@ export async function liberarReservasPQRSFGestionUsuario() {
   });
   radicadoPendienteGestion = '';
   datosPendienteGestion = null;
+  adjuntosSolicitudPendienteGestion = [];
   observadoresPresenciaPQRS.forEach(desuscribir => desuscribir());
   observadoresPresenciaPQRS.clear();
   await detenerPresenciaPQRS();
@@ -1284,6 +1332,7 @@ async function archivarCorreoParaConocimiento(registro, boton) {
 
     radicadoPendienteGestion = '';
     datosPendienteGestion = null;
+    adjuntosSolicitudPendienteGestion = [];
     document.getElementById('pqrsForm')?.reset();
     document.getElementById('listaAdjuntosSolicitudOriginal')?.replaceChildren();
     establecerModoFormularioPQRSF('gestion');
@@ -2039,6 +2088,25 @@ async function guardarRadicado(e) {
     const ahora = new Date();
     const notificacionRespuestaTipo = document.getElementById('tipoNotificacionCiudadano')?.value || '';
     const notificacionRespuestaContacto = document.getElementById('contactoNotificacionCiudadano')?.value.trim() || '';
+    const origenAdjuntoOriginal = ['ciudadano', 'recepcion'].includes(
+      datosPendienteGestion?.origenSolicitud
+    );
+    const urlAdjuntoOriginal = datosPendienteGestion?.pdfCiudadanoUrl
+      || (origenAdjuntoOriginal ? datosPendienteGestion?.pdfUrl : '')
+      || '';
+    const adjuntoOriginalConservado = Boolean(urlAdjuntoOriginal)
+      && adjuntosSolicitudPendienteGestion.some(adjunto => adjunto?.url === urlAdjuntoOriginal);
+    const primerAdjuntoCorreoRestante = Array.isArray(datosPendienteGestion?.pdfAdjuntosCorreo)
+      ? adjuntosSolicitudPendienteGestion.find(adjunto =>
+        Boolean(obtenerUrlHttpsSegura(adjunto?.url))
+      )
+      : null;
+    const urlAdjuntoGestionado = adjuntoOriginalConservado
+      ? urlAdjuntoOriginal
+      : primerAdjuntoCorreoRestante?.url || '';
+    const nombreAdjuntoGestionado = adjuntoOriginalConservado
+      ? datosPendienteGestion?.pdfCiudadanoNombre || datosPendienteGestion?.pdfNombre || ''
+      : primerAdjuntoCorreoRestante?.nombre || '';
     const nuevoRadicado = {
       radicado: esRadicacionCiudadana ? '' : document.getElementById('radicado').value.trim(),
       origenSolicitud: esRadicacionCiudadana ? 'ciudadano' : 'ventanilla',
@@ -2059,13 +2127,19 @@ async function guardarRadicado(e) {
       notificacionRespuestaTipo,
       notificacionRespuestaContacto,
       pdfUrl: esGestionPendiente
-        ? driveUrl || datosPendienteGestion?.pdfUrl || ''
+        ? driveUrl || (origenAdjuntoOriginal
+          ? urlAdjuntoGestionado
+          : datosPendienteGestion?.pdfUrl || '')
         : esRadicacionCiudadana
           ? ''
           : driveUrl || '',
       ...((esGestionPendiente || !esRadicacionCiudadana) ? {
         pdfNombre: esGestionPendiente
-          ? pdfGestion?.nombre || datosPendienteGestion?.pdfNombre || ''
+          ? pdfGestion?.nombre || (
+            origenAdjuntoOriginal
+              ? nombreAdjuntoGestionado
+              : datosPendienteGestion?.pdfNombre || ''
+          )
           : archivoPdf?.name || ''
       } : {}),
       ...(esRadicacionCiudadana ? {
@@ -2074,7 +2148,7 @@ async function guardarRadicado(e) {
         aceptaTratamientoDatos: true
       } : {}),
       ...(esGestionPendiente && Array.isArray(datosPendienteGestion?.pdfAdjuntosCorreo) ? {
-        pdfAdjuntosCorreo: datosPendienteGestion.pdfAdjuntosCorreo
+        pdfAdjuntosCorreo: adjuntosSolicitudPendienteGestion
       } : {}),
       ...(esGestionPendiente ? {
         horaRadicacion: datosPendienteGestion?.horaRadicacion || '',
@@ -2086,8 +2160,10 @@ async function guardarRadicado(e) {
         ...(datosPendienteGestion?.sinNumeroRadicado === true ? { sinNumeroRadicado: true } : {})
       } : {}),
       ...(esGestionPendiente && datosPendienteGestion?.origenSolicitud === 'ciudadano' ? {
-        pdfCiudadanoUrl: datosPendienteGestion?.pdfCiudadanoUrl || datosPendienteGestion?.pdfUrl || '',
-        pdfCiudadanoNombre: datosPendienteGestion?.pdfCiudadanoNombre || 'Solicitud original del ciudadano',
+        pdfCiudadanoUrl: adjuntoOriginalConservado ? urlAdjuntoOriginal : '',
+        pdfCiudadanoNombre: adjuntoOriginalConservado
+          ? datosPendienteGestion?.pdfCiudadanoNombre || 'Solicitud original del ciudadano'
+          : '',
         aceptaTratamientoDatos: datosPendienteGestion?.aceptaTratamientoDatos === true
       } : {}),
       ...(esRadicacionCiudadana ? { ciudadanoUid: auth.currentUser.uid } : {})
@@ -2245,6 +2321,7 @@ async function guardarRadicado(e) {
     if (esGestionPendiente) {
       radicadoPendienteGestion = '';
       datosPendienteGestion = null;
+      adjuntosSolicitudPendienteGestion = [];
       establecerModoFormularioPQRSF('gestion');
       establecerFormularioVisible(true);
       const pendientes = document.getElementById('pqrsPendientesGestion');
@@ -2269,6 +2346,7 @@ async function guardarRadicado(e) {
     if (error?.name === 'AsignacionRadicadoError') {
       radicadoPendienteGestion = '';
       datosPendienteGestion = null;
+      adjuntosSolicitudPendienteGestion = [];
       await cargarPQRSFPendientes();
       alert(`${error.message}\nNo se guardaron los cambios.`);
       return;
@@ -2312,6 +2390,7 @@ window.toggleFormulario = async function() {
   if (modoFormularioPQRSF !== 'gestion') {
     radicadoPendienteGestion = '';
     datosPendienteGestion = null;
+    adjuntosSolicitudPendienteGestion = [];
     establecerModoFormularioPQRSF('gestion');
   }
   establecerFormularioVisible(true);
@@ -2333,6 +2412,7 @@ window.abrirRecepcionPQRSF = function() {
 export function prepararVistaPQRSF(esVistaCiudadano = false) {
   radicadoPendienteGestion = '';
   datosPendienteGestion = null;
+  adjuntosSolicitudPendienteGestion = [];
   document.getElementById('pqrsForm')?.reset();
   actualizarEtiquetaPdfGestion();
   actualizarCampoNotificacionRespuesta(

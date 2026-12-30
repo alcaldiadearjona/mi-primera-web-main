@@ -95,6 +95,34 @@ export function compararRadicadosPorConfirmacionYFecha(a, b) {
 
   const fechaA = String(a.fechaRadicacion || '').slice(0, 10);
   const fechaB = String(b.fechaRadicacion || '').slice(0, 10);
+  const ordenMes = fechaB.slice(0, 7).localeCompare(fechaA.slice(0, 7));
+  if (ordenMes) return ordenMes;
+
+  const obtenerPrioridadEstado = registro => {
+    if (
+      Array.isArray(registro.dependenciasRechazadas)
+      && registro.dependenciasRechazadas.length
+      && registro.estado === 'VIGENTE'
+    ) {
+      return 1;
+    }
+    const estado = evaluarEstadoAutomatico(
+      registro.fechaVencimiento,
+      registro.respuestaUrl,
+      registro.otrosEstados,
+      registro.estado || 'VIGENTE'
+    );
+    if (estado.clase === 'status-proximo') return 0;
+    const esCerradoConCumplimiento = estado.texto === 'CERRADO'
+      && Boolean(obtenerEtiquetaCumplimientoCierre(
+        registro.fechaCargaRespuesta,
+        registro.fechaVencimiento
+      ));
+    return esCerradoConCumplimiento ? 2 : 1;
+  };
+  const ordenPrioridadEstado = obtenerPrioridadEstado(a) - obtenerPrioridadEstado(b);
+  if (ordenPrioridadEstado) return ordenPrioridadEstado;
+
   const ordenFecha = fechaB.localeCompare(fechaA);
   if (ordenFecha) return ordenFecha;
 

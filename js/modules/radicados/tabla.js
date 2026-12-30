@@ -15,6 +15,13 @@ import {
 } from '../auth/roles.js';
 import { buscarRegistroRadicado } from '../../data/registros.js';
 
+function esRemitidoPorCompetencia(registro) {
+  return Boolean(
+    registro?.remisionOrigenId
+    || (Array.isArray(registro?.dependenciasVinculadas) && registro.dependenciasVinculadas.length)
+  );
+}
+
 export const TIPOS_PETICION = [
   'Consulta',
   'Denuncia',
@@ -67,28 +74,53 @@ function aTitulo(texto) {
   return texto.toLowerCase().replace(/(?:^|\s|-)\S/g, letra => letra.toUpperCase());
 }
 
-function abrirModalVisualizarRespuesta(radicado, archivos) {
+function abrirModalVisualizarListaPdf(tituloTexto, archivos) {
   const modal = document.getElementById('modalVisualizarRespuesta');
   const listaArchivos = document.getElementById('listaVisualizarRespuesta');
   const titulo = document.getElementById('tituloModalVisualizarRespuesta');
   if (!modal || !listaArchivos || !titulo) return;
 
-  titulo.textContent = `Archivos de respuesta · ${radicado.radicado || ''}`;
-  listaArchivos.replaceChildren(...archivos.map((url, indice) => {
+  const archivosSeguros = archivos
+    .map(archivo => ({
+      ...archivo,
+      url: obtenerUrlHttpsSegura(archivo.url)
+    }))
+    .filter(archivo => archivo.url);
+  if (!archivosSeguros.length) return;
+
+  titulo.textContent = tituloTexto;
+  listaArchivos.replaceChildren(...archivosSeguros.map((archivo, indice) => {
     const enlace = document.createElement('a');
     enlace.className = 'response-view-file-link';
-    enlace.href = url;
+    enlace.href = archivo.url;
     enlace.target = '_blank';
     enlace.rel = 'noopener noreferrer';
     const icono = document.createElement('i');
     icono.className = 'bi bi-file-earmark-pdf';
     icono.setAttribute('aria-hidden', 'true');
     const etiqueta = document.createElement('span');
-    etiqueta.textContent = `Visualizar PDF ${indice + 1}`;
+    etiqueta.textContent = archivo.nombre || `Visualizar PDF ${indice + 1}`;
     enlace.append(icono, etiqueta);
     return enlace;
   }));
   modal.showModal();
+}
+
+function abrirModalVisualizarRespuesta(radicado, archivos) {
+  abrirModalVisualizarListaPdf(
+    `Archivos de respuesta · ${radicado.radicado || ''}`,
+    archivos.map((url, indice) => ({
+      url,
+      nombre: `Visualizar PDF ${indice + 1}`
+    }))
+  );
+}
+
+function abrirModalVisualizarSolicitud(radicado, archivos) {
+  abrirModalVisualizarListaPdf(
+    `Documentos de la solicitud · ${radicado.radicado || ''}`,
+    archivos
+  );
 }
 
 window.abrirModalVisualizarRespuesta = abrirModalVisualizarRespuesta;
@@ -269,16 +301,11 @@ export function renderizarTablaRadicados(
     .format(new Date(fechaActual.getFullYear(), fechaActual.getMonth(), 1))
     .replace(/^./, character => character.toLocaleUpperCase('es-CO'));
   const radicadosOrdenados = [...lista].sort(compararRadicadosPorConfirmacionYFecha);
-  const pendientesConfirmacion = radicadosOrdenados.filter(requiereConfirmacionCompetencia);
+  const radicadosCompetencia = radicadosOrdenados.filter(esRemitidoPorCompetencia);
   const radicadosPorFecha = radicadosOrdenados.filter(registro => (
-    !requiereConfirmacionCompetencia(registro)
+    !esRemitidoPorCompetencia(registro)
   ));
-  const claveGrupoConfirmacion = 'pendientes-confirmacion';
-  if (pendientesConfirmacion.length) {
-    gruposPorMes.set(claveGrupoConfirmacion, {
-      radicados: pendientesConfirmacion
-    });
-  }
+  const claveGrupoCompetencia = 'remitidos-competencia';
 
   if (!hayFiltrosActivos || (periodoActualSeleccionado && !busquedaActiva && !mesSeleccionado)) {
     gruposPorMes.set(mesActualKey, { etiqueta: nombreMesActual, radicados: [] });
@@ -300,11 +327,31 @@ export function renderizarTablaRadicados(
     gruposPorMes.get(mesKey).radicados.push(reg);
   });
 
+  if (radicadosCompetencia.length) {
+    gruposPorMes.set(claveGrupoCompetencia, {
+      etiqueta: 'Remitidos por competencia',
+      radicados: radicadosCompetencia
+    });
+  }
+
   gruposPorMes.forEach((grupo, mesKey) => {
     const esMesActual = mesKey === mesActualKey;
-    const esGrupoConfirmacion = mesKey === claveGrupoConfirmacion;
+    const esGrupoCompetencia = mesKey === claveGrupoCompetencia;
     const grupoExpandido = mesesDesplegados.has(mesKey);
-    if (!esMesActual && !esGrupoConfirmacion) {
+    if (esGrupoCompetencia) {
+      const filaGrupoCompetencia = document.createElement('tr');
+      filaGrupoCompetencia.className = 'month-group-row';
+      filaGrupoCompetencia.innerHTML = `
+        <th colspan="15">
+          <div class="month-group-toggle" style="cursor: default;" role="heading" aria-level="3">
+            <i class="bi bi-send" aria-hidden="true"></i>
+            <span>${grupo.etiqueta}</span>
+            <span class="month-group-count">${grupo.radicados.length} ${grupo.radicados.length === 1 ? 'radicado' : 'radicados'}</span>
+          </div>
+        </th>
+      `;
+      tbody.appendChild(filaGrupoCompetencia);
+    } else if (!esMesActual) {
       const filaMes = document.createElement('tr');
       filaMes.className = 'month-group-row';
       filaMes.innerHTML = `
@@ -382,18 +429,27 @@ export function renderizarTablaRadicados(
         : '-'}</span>`
       : `<span class="badge-status ${estadoObj.clase}">${textoEstado}</span>`;
 
-    const urlPdf = obtenerUrlHttpsSegura(reg.pdfUrl);
-    const urlSolicitudCiudadano = obtenerUrlHttpsSegura(reg.pdfCiudadanoUrl);
-    const pdfLinks = [
-      urlPdf
-        ? `<a class="pdf-badge" href="${urlPdf}" target="_blank" rel="noopener noreferrer">📄 Abrir PDF</a>`
-        : '',
-      urlSolicitudCiudadano && urlSolicitudCiudadano !== urlPdf
-        ? `<a class="pdf-badge" href="${urlSolicitudCiudadano}" target="_blank" rel="noopener noreferrer">📄 Solicitud original</a>`
-        : ''
-    ].filter(Boolean);
-    const pdfCellHtml = pdfLinks.length
-      ? `<div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start;">${pdfLinks.join('')}</div>`
+    const urlsPdfAgregadas = new Set();
+    const documentosPdf = [];
+    const agregarPdf = (valor, nombre) => {
+      const url = obtenerUrlHttpsSegura(valor);
+      if (!url || urlsPdfAgregadas.has(url)) return;
+      urlsPdfAgregadas.add(url);
+      documentosPdf.push({ url, nombre });
+    };
+    const adjuntosCorreo = Array.isArray(reg.pdfAdjuntosCorreo)
+      ? reg.pdfAdjuntosCorreo
+      : [];
+    adjuntosCorreo.forEach((adjunto, indice) => {
+      agregarPdf(
+        adjunto?.url,
+        adjunto?.nombre || `PDF adjunto ${indice + 1}`
+      );
+    });
+    agregarPdf(reg.pdfUrl, 'Abrir PDF');
+    agregarPdf(reg.pdfCiudadanoUrl, 'Solicitud original');
+    const pdfCellHtml = documentosPdf.length
+      ? `<button type="button" class="pdf-badge pqrs-pdf-trigger" aria-label="Ver lista de ${documentosPdf.length} PDF adjuntos">Ver PDF</button>`
       : '<span style="color: #9ca3af; font-size: 11px;">Sin PDF</span>';
 
     const archivosRespuesta = Array.isArray(reg.respuestaArchivos)
@@ -458,7 +514,7 @@ export function renderizarTablaRadicados(
     if (reg.id === radicadoActivoId && tr.dataset.collection === coleccionActiva) {
       tr.classList.add('is-active-row');
     }
-    tr.hidden = !esMesActual && !esGrupoConfirmacion;
+    tr.hidden = !esMesActual && !esGrupoCompetencia;
     tr.innerHTML = `
       <td style="text-align: center;">${pdfCellHtml}</td>
       <td title="${reg.radicado || ''}"><strong>${reg.radicado || ''}</strong></td>
@@ -522,6 +578,9 @@ export function renderizarTablaRadicados(
 <td>${reg.tipoCanal || '-'}</td>
     `;
 
+    tr.querySelector('.pqrs-pdf-trigger')?.addEventListener('click', () => (
+      abrirModalVisualizarSolicitud(reg, documentosPdf)
+    ));
     tr.querySelector('.response-files-toggle')?.addEventListener('click', () => (
       abrirModalVisualizarRespuesta(reg, archivosRespuesta)
     ));

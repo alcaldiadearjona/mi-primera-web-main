@@ -940,9 +940,12 @@ function doPost(e) {
       var codigo = respuesta.getResponseCode();
       var cuerpo = respuesta.getContentText();
       if (codigo < 200 || codigo >= 300) {
-        throw new Error(codigo === 404
+        var mensajeError = codigo === 404
           ? "No se encontró el registro para notificar."
-          : "Firebase no autorizó la validación del registro (" + codigo + ").");
+          : codigo === 429
+            ? "Firestore rechazó la validación por límite de lecturas o solicitudes (HTTP 429)."
+            : "Firebase no autorizó la validación del registro (" + codigo + ").";
+        throw new Error(mensajeError);
       }
       return objetoFirestore((JSON.parse(cuerpo).fields) || {});
     }

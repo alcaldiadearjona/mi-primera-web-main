@@ -48,6 +48,10 @@
   transition: background-color 0.2s ease;
 }
 
+.pqrs-pdf-trigger {
+  cursor: pointer;
+}
+
 .pdf-badge:hover {
   background-color: #bfdbfe;
 }

@@ -109,6 +109,88 @@ test('prioriza confirmaciones pendientes y luego ordena por fecha de radicación
   assert.equal(requiereConfirmacionCompetencia(registros[3]), false);
 });
 
+test('deja los cierres a tiempo y extemporáneos al final de cada mes', () => {
+  const registros = [
+    {
+      id: 'cierre-a-tiempo',
+      fechaRadicacion: '2026-12-20',
+      fechaCargaRespuesta: '2026-12-30',
+      fechaVencimiento: '2026-12-30',
+      respuestaUrl: 'https://example.com/respuesta'
+    },
+    {
+      id: 'abierto-reciente',
+      fechaRadicacion: '2026-12-29',
+      fechaVencimiento: '2027-01-15'
+    },
+    {
+      id: 'cierre-extemporaneo',
+      fechaRadicacion: '2026-12-28',
+      fechaCargaRespuesta: '2026-12-31',
+      fechaVencimiento: '2026-12-30',
+      respuestaUrl: 'https://example.com/respuesta'
+    },
+    {
+      id: 'abierto-mes-anterior',
+      fechaRadicacion: '2026-11-30',
+      fechaVencimiento: '2026-12-15'
+    },
+    {
+      id: 'cierre-mes-anterior',
+      fechaRadicacion: '2026-11-28',
+      fechaCargaRespuesta: '2026-12-15',
+      fechaVencimiento: '2026-12-14',
+      respuestaUrl: 'https://example.com/respuesta'
+    }
+  ];
+
+  assert.deepEqual(
+    registros.sort(compararRadicadosPorConfirmacionYFecha).map(registro => registro.id),
+    [
+      'abierto-reciente',
+      'cierre-extemporaneo',
+      'cierre-a-tiempo',
+      'abierto-mes-anterior',
+      'cierre-mes-anterior'
+    ]
+  );
+});
+
+test('pone los próximos a vencer antes que los demás sin adelantar los cierres', () => {
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const fechaRelativa = dias => {
+    const fecha = new Date(hoy);
+    fecha.setDate(fecha.getDate() + dias);
+    return formatearIso(fecha);
+  };
+  const fechaRadicacion = `${formatearIso(hoy).slice(0, 7)}-01`;
+  const registros = [
+    {
+      id: 'cerrado',
+      fechaRadicacion,
+      fechaCargaRespuesta: fechaRelativa(0),
+      fechaVencimiento: fechaRelativa(0),
+      respuestaUrl: 'https://example.com/respuesta'
+    },
+    {
+      id: 'vigente',
+      fechaRadicacion,
+      fechaVencimiento: fechaRelativa(10)
+    },
+    {
+      id: 'proximo',
+      fechaRadicacion,
+      fechaVencimiento: fechaRelativa(1)
+    }
+  ];
+
+  assert.deepEqual(
+    registros.sort(compararRadicadosPorConfirmacionYFecha).map(registro => registro.id),
+    ['proximo', 'vigente', 'cerrado']
+  );
+});
+
 test('obtenerUrlHttpsSegura solo acepta enlaces HTTPS válidos', () => {
   assert.equal(obtenerUrlHttpsSegura('https://drive.google.com/file/d/123'), 'https://drive.google.com/file/d/123');
   assert.equal(obtenerUrlHttpsSegura('javascript:alert(1)'), '');
